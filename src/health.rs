@@ -173,3 +173,24 @@ fn rigid_mount_follows_the_wrist() {
         }
     }
 }
+
+#[test]
+fn full_body_sword_sweep_includes_the_tip() {
+    use crate::core::live_app::{Live, Scene};
+    let mut live = Live::new(
+        Scene::load(crate::native::models().unwrap(), 3, 2, 10).unwrap(),
+        0,
+    );
+    live.target.yaw = -13_f32.to_radians();
+    for tick in 0..240 {
+        let view = live.advance(1. / 60., 0.8);
+        let weapon = live.scene.motion.attachment(&live.scene.models[0]);
+        for v in &live.scene.models[2].vertices {
+            let point = view.vp.project_point3(weapon.point(v.p));
+            assert!(
+                point.truncate().abs().max_element() < 0.993,
+                "{tick} {point}"
+            );
+        }
+    }
+}
