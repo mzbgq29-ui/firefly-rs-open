@@ -36,7 +36,7 @@ fn every_gesture_at_sixty_hz() {
     for (g, name) in GESTURES.iter().enumerate() {
         let mut motion = Motion::new(m, FEELINGS[g], PROPS[g], g).unwrap();
         let mut previous = vec![Quat::IDENTITY; m.bones.len()];
-        let mut worst = [(0_f32, 0_usize, 0_usize); 9];
+        let mut worst = [(0_f32, 0_usize, 0_usize); 11];
         let duration = if g == 0 { 19.5 } else { DURATION[g] + 0.3 };
         let camera = vec3(0., -58., 12.);
         for frame in 0..=(duration * 60.).ceil() as usize {
@@ -83,6 +83,29 @@ fn every_gesture_at_sixty_hz() {
                     }
                 }
             }
+            if matches!(g, 2 | 5 | 9 | 11) {
+                for i in [86, 89, 92, 95, 98] {
+                    for j in [117, 120, 123, 126, 129] {
+                        let tip = |k: usize| at(k + 2) + 0.65 * (at(k + 2) - at(k + 1));
+                        let gap = segments(at(i), tip(i), at(j), tip(j));
+                        note(9, 0.144 - gap, i);
+                    }
+                }
+            }
+            if matches!(g, 2 | 5) {
+                let device = motion.attachment(m);
+                let axis = |z| device.point(vec3(0., 0., z));
+                for finger in [86, 89, 92, 95, 98, 117, 120, 123, 126, 129] {
+                    let tip = at(finger + 2) + 0.65 * (at(finger + 2) - at(finger + 1));
+                    for (lo, hi, r) in [(2.52, 3.55, 0.39), (3.55, 4.09, 0.29)] {
+                        note(
+                            10,
+                            r + 0.079 - segments(axis(lo), axis(hi), at(finger), tip),
+                            finger,
+                        );
+                    }
+                }
+            }
             if matches!(g, 4 | 10) {
                 let grip = motion.attachment(m);
                 let a = grip.point(vec3(0., 0., 3.62));
@@ -116,6 +139,8 @@ fn every_gesture_at_sixty_hz() {
                     "knee flex",
                     "valgus",
                     "knee gap",
+                    "hand overlap",
+                    "device shell",
                 ][idx];
                 failures.push(format!(
                     "{name} tick={frame} bone={bone} {metric} excess={error:0.4}"

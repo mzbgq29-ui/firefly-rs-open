@@ -177,7 +177,7 @@ python3 -m http.server 8080
 | --- | --- |
 | [三端编译](.github/workflows/ci.yml) | 生成 Linux、Windows、macOS Universal 和 WebAssembly 包，审计 `build-<run-id>` 中的文件 |
 | [在线体验](.github/workflows/deploy-pages.yml) | 编译、实测 WebGL 2，部署 Pages 并验证线上提交与 WASM 响应 |
-| [渲染验收](.github/workflows/studio.yml) | 在 Actions 中选择 **Studio captures and action films → Run workflow**。默认输出 22 张静帧、五张浏览器截图、11 组动作分镜、6 秒环绕视频和 43 秒动作短片，保存到 `studio-<run-id>`。勾选 `stills_only` 只出静帧和动作分镜 |
+| [渲染验收](.github/workflows/studio.yml) | 在 Actions 中选择 **Studio captures and action films → Run workflow**。默认输出 22 张静帧、五张浏览器截图、14 组动作分镜、6 秒环绕视频和 55 秒动作短片，保存到 `studio-<run-id>`。勾选 `stills_only` 只出静帧和动作分镜 |
 
 
 [Pages 工作流](.github/workflows/deploy-pages.yml) 在主分支更新时编译 Rust WebAssembly，在 Chromium 中验证 WebGL 2 与互动控件，再发布静态站点。

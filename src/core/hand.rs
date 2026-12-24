@@ -110,7 +110,7 @@ pub fn attachment(p: &Pose, m: &Model, prop: usize) -> Transform {
         // contact point are constant in hand space, even during lift-off.
         (
             Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
-            vec3(0.72, 0., 0.306),
+            vec3(0.72, 0.195, 0.335),
             vec3(0., 0., 2.12),
         )
     } else {

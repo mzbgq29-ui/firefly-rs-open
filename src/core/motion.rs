@@ -317,7 +317,7 @@ impl Motion {
         let osc = |rate: f32, harmonic: f32| self.phase.map_or(rate * t, |p| p * harmonic);
         let breath = osc(1.93, 2.).sin();
         let sway = osc(1.35, 1.).sin();
-        let twist = turn * 0.475 + guard * 0.16 - sword * 0.45 + slash * 0.93 - 0.29 * reach
+        let twist = turn * 0.475 + guard * 0.16 - sword * 0.45 + slash * 0.93 - 0.17 * reach
             + gather * 0.24
             - charge * 0.58
             - 0.26 * brush
@@ -436,7 +436,7 @@ impl Motion {
             let step = if right {
                 phrase(age(3), 0.21, 0.86, 2.94, 3.86)
             } else {
-                phrase(age(3), 0.72, 1.43, 2.57, 3.14)
+                phrase(age(3), 0.72, 1.43, 2.57, 3.16)
             };
             heading += turn_weight * step * 1.46;
             raise += turn_weight * step * (1. - step) * 4.;
@@ -503,7 +503,7 @@ impl Motion {
             let right = side < 0.;
             let chest = p.skin[12].q;
             let raising = if right { wave } else { 0. };
-            let lilt = (osc(5.36, 6.) - 0.72).cos();
+            let lilt = (osc(4.93, 6.) - 0.72).cos();
             let arm_wave = wave_at(0.08);
             let brush_height = brush_at(0.038);
             let hand_beat = brush_at(0.14);
@@ -522,8 +522,8 @@ impl Motion {
             if right {
                 to += (vec3(-2.91 + 0.22 * lilt, -2.48, 17.18 + 0.11 * breath) - idle) * raising;
                 to += vec3(-2.1, -5.38, 0.84) * raising * (1. - raising);
-                aim = aim.lerp(vec3(0.39 * lilt + 0.16, -0.24, 0.93), arm_wave);
-                palm = palm.lerp(vec3(0.33, -0.97, -0.05), arm_wave);
+                aim = aim.lerp(vec3(0.52 * lilt + 0.25, -0.31, 0.93), arm_wave);
+                palm = palm.lerp(vec3(0.79, -0.81, -0.12), arm_wave);
                 let lift = brush_height;
                 to += (vec3(-1.83, -1.57, 17.59) - idle) * lift
                     + vec3(-2.2, -6.4, 0.95) * lift * (1. - lift);
@@ -531,16 +531,17 @@ impl Motion {
                 palm = palm.lerp(vec3(1., 0.21, -0.12), hand_beat);
                 to += (vec3(-1.69, -2.15, 16.47) - idle) * thought;
                 aim = aim.lerp(vec3(0.35, 0.11, 0.91), thought);
-                to += (vec3(-2.29, -4.82, 15.88 + 0.32 * breath) - idle) * reach;
+                to += (vec3(-1.77, -4.61, 15.88 + 0.32 * breath) - idle) * reach;
                 to += vec3(-0.67, -0.82, 0.33) * reach * (1. - reach);
                 aim = aim.lerp(vec3(-0.22, -0.89, 0.39), reach_at(0.1));
                 palm = palm.lerp(Vec3::Z, reach_at(0.086));
             } else {
-                to += (vec3(2.62, -1.39, 11.67) - idle) * (brush + wave);
+                to += (vec3(2.62, -1.39, 11.67) - idle) * brush;
+                to += (vec3(1.97, -2.66, 13.01 + 0.17 * breath) - idle) * wave;
                 to += (vec3(1.83, -2.94, 13.14) - idle) * (turn + reach + thought);
                 aim = aim.lerp(vec3(-0.35, -0.26, -0.86), balance);
-                aim = aim.lerp(vec3(-0.93, -0.26, -0.21), turn + reach + thought);
-                palm = palm.lerp(Vec3::Y, turn + reach + thought);
+                aim = aim.lerp(vec3(-0.93, -0.26, -0.21), turn + reach + thought + wave);
+                palm = palm.lerp(Vec3::Y, turn + reach + thought + wave);
             }
             // Layer the hands in front of the bow. Separate them in depth and height.
             to += (vec3(side * 1.44, -3.55 + 0.24 * side, 15.41 + 0.27 * side) - idle) * heart;
@@ -565,10 +566,10 @@ impl Motion {
                 to += (vec3(-1.56, -2.94, 12.38) - idle) * cup
                     + vec3(0.83, -0.76, 1.82 + 0.106 * breath) * lift;
                 to += vec3(-0.84, -0.21, 5.57) * release + vec3(-0.24, 0.21, -0.42) * gather;
-                aim = aim.lerp(vec3(0.41, -0.96, 0.065), cup);
+                aim = aim.lerp(vec3(0.635, -0.88, 0.075), cup);
                 palm = palm.lerp(Vec3::Z, cup);
             } else {
-                to += (vec3(2.37, -2.31, 12.34) - idle) * cup + vec3(-0.98, -1.24, 1.91) * lift;
+                to += (vec3(1.89, -2.70, 12.30) - idle) * cup + vec3(-0.80, -1.12, 1.78) * lift;
                 to += vec3(2.5, 4.58, -1.38) * release;
                 aim = aim.lerp(vec3(-0.38, -0.92, 0.19), cup);
                 aim = aim.lerp(vec3(0.61, 0.52, -0.68), release);
@@ -657,9 +658,9 @@ impl Motion {
             }
             let flex = if side < 0. { wave_at(0.15) } else { 0. };
             let caress = brush_at(0.18);
-            let curl = 0.16 + 0.11 * idle_weight + 0.025 * hold + 0.04 * heart + 0.139 * caress
+            let curl = 0.16 + 0.11 * idle_weight + 0.012 * hold + 0.04 * heart + 0.139 * caress
                 - 0.083 * sidewind.hand(0.18)
-                + 0.038 * flex
+                + 0.144 * flex
                 + 0.018 * breath;
             let grip = if side < 0. {
                 0.95 * guard + 0.025 * charge.max(0.)
@@ -672,7 +673,7 @@ impl Motion {
                 side,
                 curl,
                 grip,
-                0.14 * caress - 0.15 * flex + 0.16 * reach,
+                0.14 * caress - 0.46 * flex + 0.16 * reach,
             );
         }
         p.fk(m);
