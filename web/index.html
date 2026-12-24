@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10152a">
+<title>流萤 · 星穹档案</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="./stage.css">
+<canvas id="stage" aria-label="流萤三维舞台"></canvas>
+<main id="interface"></main>
+<div id="loading"><b>✧</b>流萤 · FIREFLY<div><i id="meter"></i></div><small id="progress">连接星穹…</small></div>
+<script type="module">
+import init, {start} from './firefly.js';
+await init();
+await start();
+</script>
+</html>

@@ -1,0 +1,4 @@
+请先将自行取得使用授权的模型与贴图放入 assets/ 子目录，详见 README.md。本包不包含游戏资产。
+仅供私人非商业学习，禁止再配布。请阅读 NOTICE 与模型原附规则。
+解压后在这个目录执行 python3 -m http.server 8080
+电脑打开 http://localhost:8080/ ，同一可信局域网内的手机使用电脑的局域网地址替换 localhost。使用完按 Ctrl+C 关闭。

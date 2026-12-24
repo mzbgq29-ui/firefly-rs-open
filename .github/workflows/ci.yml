@@ -1,0 +1,119 @@
+name: Rust and WebAssembly builds
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all -- --check
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo test --locked
+      - run: cargo build --locked --release
+      - name: Build the second macOS architecture
+        if: runner.os == 'macOS'
+        run: |
+          rustup target add aarch64-apple-darwin
+          cargo build --locked --release --target aarch64-apple-darwin
+      - name: Package native executable
+        shell: bash
+        run: |
+          mkdir dist
+          echo "PACKAGE=firefly-$RUNNER_OS-$RUNNER_ARCH" >> "$GITHUB_ENV"
+          cp LICENSE NOTICE README.md dist/
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            cp target/release/firefly.exe dist/
+          elif [[ "$RUNNER_OS" == macOS ]]; then
+            lipo -create target/release/firefly target/aarch64-apple-darwin/release/firefly -output dist/firefly
+            lipo dist/firefly -verify_arch x86_64 arm64
+            codesign --force --sign - dist/firefly
+            echo "PACKAGE=firefly-macOS-universal" >> "$GITHUB_ENV"
+          else
+            cp target/release/firefly dist/
+          fi
+      - name: Package code only
+        if: github.event_name != 'pull_request'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [[ "$RUNNER_OS" == Windows ]]; then
+            7z a "$PACKAGE.zip" ./dist/*
+          else
+            (cd dist && zip -q "../$PACKAGE.zip" *)
+          fi
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            cargo test --locked --no-run --bin firefly --message-format=json | jq -r 'select(.executable!=null)|.executable' | xargs -I{} cp '{}' firefly-integration
+            zip -q firefly-integration.zip firefly-integration
+            bash .github/publish.sh "$PACKAGE.zip" firefly-integration.zip
+          else
+            bash .github/publish.sh "$PACKAGE.zip"
+          fi
+  web:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Build shared Rust library for WebGL 2
+        run: |
+          cargo clippy --locked --target wasm32-unknown-unknown --lib -- -D warnings
+          cargo build --locked --target wasm32-unknown-unknown --release --lib
+      - name: Package browser bindings without game assets
+        run: |
+          archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$archive.tar.gz" -o cli.tar.gz
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  cli.tar.gz" | sha256sum -c -
+          tar xzf cli.tar.gz
+          mkdir site
+          "$archive/wasm-bindgen" --target web --no-typescript --out-dir site target/wasm32-unknown-unknown/release/firefly.wasm
+          cp web/index.html web/stage.css web/START.txt README.md NOTICE LICENSE site/
+          (cd site && zip -qr ../firefly-Web-runtime.zip .)
+      - name: Publish WebGL runtime without assets
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/publish.sh firefly-Web-runtime.zip
+  verify:
+    needs: [native,web]
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Audit release contents
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "build-$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p '*.zip'
+          for name in firefly-Linux-X64 firefly-Windows-X64 firefly-macOS-universal firefly-Web-runtime firefly-integration; do
+            unzip -t "$name.zip"
+            if unzip -Z1 "$name.zip" | grep -Eiv '^([.]/)?(firefly(|-integration|.exe|.js|_bg.wasm)|README.md|START.txt|index.html|stage.css|LICENSE|NOTICE)$'; then exit 1; fi
+          done
+          sha256sum *.zip

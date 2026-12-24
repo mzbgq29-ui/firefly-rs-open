@@ -1,0 +1,33 @@
+[package]
+name = "firefly"
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+publish = false
+license = "Apache-2.0"
+description = "Rust PMX character animation and NPR rendering for OpenGL and WebGL2"
+
+[dependencies]
+anyhow = "1"
+glam = {version = "0.29", features = ["bytemuck"]}
+bytemuck = {version = "1", features = ["derive"]}
+glow = "0.16"
+image = {version = "=0.25.5", default-features = false, features = ["png"]}
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
+glutin = { version = "0.32", default-features = false, features = ["egl", "glx", "x11", "wgl"] }
+glutin-winit = { version = "0.5", default-features = false, features = ["egl", "glx", "x11", "wgl"] }
+raw-window-handle = "0.6"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+wasm-bindgen-futures = "0.4"
+js-sys = "0.3"
+web-sys = {version = "0.3", features = [
+    "Window", "Document", "Element", "Event", "EventTarget", "Node", "HtmlElement",
+    "HtmlCanvasElement", "KeyboardEvent", "MouseEvent", "PointerEvent", "WheelEvent",
+    "WebGl2RenderingContext", "Response", "console"
+]}

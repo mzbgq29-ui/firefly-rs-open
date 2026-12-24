@@ -1,0 +1,36 @@
+Robin in C (Universal)
+Copyright 2026 maracchi-konoenmuda and contributors
+
+Source Code License
+-------------------
+All original source code in this repository (`core/`, `renderer/`, `native/`,
+`tools/`, `.github/`, and the web frontend scripts/styles/markup in `web/`)
+is licensed under the Apache License, Version 2.0 (see the `LICENSE` file).
+
+Third-Party Game & Character Assets Notice
+------------------------------------------
+The 3D character model, rig, animation, lighting/shader reference, and texture
+assets under `web/assets/` (including `robin.pack`, `look.side`, and
+`web/assets/textures/*`) are derived from *Honkai: Star Rail* (character:
+Robin) and *Zenless Zone Zero*, which are the intellectual property of
+COGNOSPHERE PTE. LTD. / HoYoverse / miHoYo.
+
+These assets are NOT covered by the Apache License 2.0. They are included
+strictly for non-commercial fan, educational, and real-time rendering research
+purposes. Any commercial use, redistribution as standalone assets, or claim of
+ownership is prohibited. All rights to the character and game assets remain
+with their respective copyright holders.
+
+Firefly-rs
+----------
+This Rust implementation and its GLSL shaders are informed by Robin in C
+(Universal), https://github.com/maracchi-konoenmuda/12-11-2026-Robin-in-C.
+The Robin notice above is retained for attribution to that reference.
+No Robin model or game assets are part of this distribution.
+
+This unofficial research project contains source code only. Character
+models, rigs and textures are outside the Apache-2.0 license and must
+be obtained separately from an authorized source. Firefly and Honkai:
+Star Rail belong to their respective rights holders. The target PMX
+credits model editor 神帝宇 and rights holder miHoYo. Its terms prohibit
+redistribution and commercial use. No endorsement is implied.
