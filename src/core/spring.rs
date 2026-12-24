@@ -105,8 +105,8 @@ impl Springs {
                 goal *= 0.55;
             }
             // Soft lateral waves travel down the longer strands.
-            let air = field.strength * (0.045 + 0.032 * cycle.map_or(0.96 * t, |a| a).sin())
-                + gust * 0.16;
+            let air =
+                field.strength * (0.045 + 0.032 * cycle.unwrap_or(0.96 * t).sin()) + gust * 0.16;
             let flutter = 1. + 0.115 * (cycle.map_or(t * 7.52, |a| 7. * a) + s.phase).sin();
             let push = air * flutter;
             let name = &b.name;
@@ -126,7 +126,7 @@ impl Springs {
                 let radial = vec2(b.p.y + 0.32, -b.p.x).normalize_or_zero();
                 goal += radial * (0.13 * push + 0.10 * gust) + vec2(0.048, -0.102) * push;
             }
-            // Roots respond first. Long ends trail the same gesture with more inertia.
+            // Roots respond first. Long ends follow with more inertia.
             let trail = ((17. - b.p.z) / 8.).clamp(0., 1.);
             let rate = 12.4 - 4.35 * trail;
             s.velocity += ((goal - s.angle) * (rate * rate) - s.velocity * (rate * 1.36)) / 60.;

@@ -1,9 +1,6 @@
 //! Z-up hand frame. X follows the forearm, Y points towards the little
 //! finger and Z is the palm normal on the right hand (opposite on the left).
-use super::{
-    body::{Pose, Transform},
-    pmx::Model,
-};
+use super::{body::Pose, pmx::Model};
 use glam::*;
 
 pub const FLEX: f32 = 55. * std::f32::consts::PI / 180.;

@@ -178,7 +178,7 @@ mod tests {
     #[test]
     fn native_morphs_and_wind_respond_independently() {
         let mut l = player();
-        let mut faces = vec![];
+        let mut faces: Vec<Vec<glam::Vec3>> = vec![];
         for i in 0..6 {
             l.scene.motion.face = i;
             for _ in 0..60 {
