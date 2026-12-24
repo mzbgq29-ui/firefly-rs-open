@@ -35,7 +35,7 @@ pub fn phrase(t: f32, start: f32, peak: f32, end: f32, rest: f32) -> f32 {
     ease((t - start) / (peak - start)) * (1. - ease((t - end) / (rest - end)))
 }
 pub const DURATION: [f32; 14] = [
-    3., 3.45, 4.2, 2.8, 3., 3.3, 3.05, 6.0, 3.9, 4.05, 3.5, 4.2, 4.35, 4.8,
+    3., 3.45, 4.2, 4.1, 3., 3.3, 3.05, 6.0, 3.9, 4.05, 3.5, 4.2, 4.35, 4.8,
 ];
 pub const RAISE: &[(f32, f32)] = &[
     (0., 0.),

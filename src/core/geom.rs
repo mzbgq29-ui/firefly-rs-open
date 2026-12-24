@@ -21,6 +21,7 @@ struct Rest {
     tangent: Vec3,
     sdir: Vec3,
     skirt: bool,
+    streamer: bool,
 }
 pub struct Mesh {
     rest: Vec<Rest>,
@@ -32,6 +33,7 @@ impl Mesh {
         let mut tangent = vec![Vec3::ZERO; m.vertices.len()];
         let mut face = vec![false; tangent.len()];
         let mut skirt = face.clone();
+        let mut streamer = face.clone();
         for mat in &m.materials {
             for tri in m.indices[mat.range.clone()].chunks_exact(3) {
                 let at = |j: usize| &m.vertices[tri[j] as usize];
@@ -53,6 +55,7 @@ impl Mesh {
                     tangent[i] += bitan.normalize_or_zero();
                     face[i] |= mat.name == "脸";
                     skirt[i] |= mat.name.starts_with("裙");
+                    streamer[i] |= mat.name == "肩带";
                 }
             }
         }
@@ -76,6 +79,7 @@ impl Mesh {
                     tangent: tangent[i].try_normalize().unwrap_or(Vec3::Z),
                     sdir,
                     skirt: skirt[i],
+                    streamer: streamer[i],
                 }
             })
             .collect();
@@ -96,6 +100,11 @@ impl Mesh {
             if r.skirt {
                 if let Some(c) = contacts {
                     p = c.push(p)
+                }
+            }
+            if r.streamer {
+                if let Some(c) = contacts {
+                    p = c.drape(p, v.p.x);
                 }
             }
             let b = rotation * basis;

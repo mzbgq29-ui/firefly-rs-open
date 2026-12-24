@@ -26,6 +26,19 @@ impl Contacts {
             to_local: p.skin[13].q.conjugate(),
         }
     }
+    // Rear ribbons ride outside a tapered elliptical torso/hip collider.
+    // Keep the two edges on their authored sides of the sagittal plane.
+    pub fn drape(&self, x: Vec3, rest_x: f32) -> Vec3 {
+        let mut local = self.to_local * (x - self.center);
+        let influence = ((2.6 - local.z) / 1.8).clamp(0., 1.);
+        let side = rest_x.signum();
+        local.x += side * (0.37 - side * local.x).max(0.) * influence;
+        let flare = ((-local.z + 0.3) / 3.1).clamp(0., 1.);
+        let radius = 1.7 + 1.09 * flare;
+        let rear = (1.38 + 1.32 * flare) * (1. - (local.x / radius).powi(2)).max(0.).sqrt();
+        local.y += (rear - local.y).max(0.) * influence;
+        self.center + self.to_local.conjugate() * local
+    }
     pub fn push(&self, mut x: Vec3) -> Vec3 {
         if x.z > 13.5 {
             return x;

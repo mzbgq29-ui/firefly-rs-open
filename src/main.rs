@@ -314,3 +314,6 @@ mod interaction_tests {
         assert!(drift < 0.001, "max endpoint displacement {drift}");
     }
 }
+
+#[cfg(test)]
+mod health;

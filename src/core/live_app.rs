@@ -142,8 +142,9 @@ impl Live {
         let mut desired = self.target;
         if self.scene.motion.prop == 2 {
             let full = ((desired.span - 14.) / 8.).clamp(0., 1.);
-            desired.span += full * 4.15;
-            desired.center += vec3(-1.65, 0., 0.74) * full;
+            let cutting = self.scene.motion.goal == 10;
+            desired.span += full * if cutting { 15.75 } else { 4.15 };
+            desired.center += vec3(if cutting { 0. } else { -1.65 }, 0., 0.74) * full;
         }
         let o = &mut self.orbit;
         if self.scene.motion.t == 0. {

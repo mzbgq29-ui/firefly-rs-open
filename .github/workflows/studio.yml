@@ -116,7 +116,7 @@ jobs:
           if [[ "${{ inputs.stills_only }}" == false ]] && ! command -v ffmpeg; then
             sudo apt-get install -y --no-install-recommends ffmpeg
           fi
-      - name: Capture eleven fixed-camera gestures
+      - name: Capture fourteen fixed-camera gestures
         env:
           PREVIEW: ${{ inputs.stills_only }}
         run: xvfb-run -a -s "-screen 0 960x1200x24" bash .github/perform.sh

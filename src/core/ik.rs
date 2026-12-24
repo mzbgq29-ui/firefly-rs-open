@@ -15,8 +15,12 @@ pub fn solve(m: &Model, p: &mut Pose, [i, j, k]: [usize; 3], target: Vec3, pole:
     let b = m.bones[k].p - m.bones[j].p;
     let parent = p.skin[m.bones[i].parent].q;
     let (elbow, end) = bend(a.length(), b.length(), target - p.joint(m, i), pole);
-    let upper = Quat::from_rotation_arc(a.normalize(), elbow.normalize());
-    let lower = Quat::from_rotation_arc((upper * b).normalize(), (end - elbow).normalize()) * upper;
+    // Solve swing in the parent frame. A world-space shortest arc would
+    // change branch halfway through a turn, even for a stationary elbow.
+    let upper =
+        parent * Quat::from_rotation_arc(a.normalize(), parent.conjugate() * elbow.normalize());
+    let lower = upper
+        * Quat::from_rotation_arc(b.normalize(), upper.conjugate() * (end - elbow).normalize());
     p.local[i].q = parent.conjugate() * upper;
     p.local[j].q = upper.conjugate() * lower;
     lower
@@ -24,7 +28,10 @@ pub fn solve(m: &Model, p: &mut Pose, [i, j, k]: [usize; 3], target: Vec3, pole:
 pub fn feet(m: &Model, p: &mut Pose) {
     for (i, goal) in [(58, 6), (62, 9)] {
         let target = p.joint(m, goal);
-        let q = solve(m, p, [i, i + 1, i + 2], target, p.skin[2].q * Vec3::NEG_Y);
+        let toe = (p.skin[goal].q * Vec3::NEG_Y)
+            .with_z(0.)
+            .normalize_or_zero();
+        let q = solve(m, p, [i, i + 1, i + 2], target, toe);
         p.local[i + 2].q = q.conjugate() * p.skin[goal].q;
     }
 }
