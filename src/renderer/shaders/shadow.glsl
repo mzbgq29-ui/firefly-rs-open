@@ -13,10 +13,10 @@ float visibility(vec3 pos,float nl){
  vec3 dx=dFdx(p),dy=dFdy(p);
  float det=dx.x*dy.y-dx.y*dy.x;
  vec2 slope=vec2(dx.z*dy.y-dy.z*dx.y,dx.x*dy.z-dy.x*dx.z);
- slope=abs(det)>1e-10?clamp(slope/det,vec2(-2.5),vec2(2.5)):vec2(0.);
+ slope=abs(det)>1e-10?clamp(slope/det,vec2(-1.5),vec2(1.5)):vec2(0.);
  if(any(lessThan(p,vec3(0.)))||any(greaterThan(p,vec3(1.))))return 1.;
  float pix=1./float(textureSize(depthMap,0).x);
- float z=p.z-(.00042+(.38+1.32*(1.-clamp(nl,0.,1.)))*pix);
+ float z=p.z-(.00058+(.55+1.55*(1.-clamp(nl,0.,1.)))*pix);
  float blockers=0.,sum=0.;
  for(int i=0;i<taps;++i){
     vec2 off=disk[i]*.0038;

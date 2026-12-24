@@ -260,7 +260,7 @@ impl Renderer {
                 if pass == Pass::Shell {
                     g.enable(gl::CULL_FACE);
                     g.cull_face(gl::FRONT)
-                } else if mat.flags & 1 == 0 {
+                } else if mat.flags & 1 == 0 || k == 15 {
                     g.enable(gl::CULL_FACE);
                     g.cull_face(gl::BACK)
                 } else {
@@ -405,7 +405,10 @@ impl Renderer {
 
         self.draw(scene, Pass::Solid);
         g.disable(gl::STENCIL_TEST);
+        g.enable(gl::POLYGON_OFFSET_FILL);
+        g.polygon_offset(1.5, 2.5);
         self.draw(scene, Pass::Shell);
+        g.disable(gl::POLYGON_OFFSET_FILL);
         g.depth_mask(false);
         g.enable(gl::BLEND);
         g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);

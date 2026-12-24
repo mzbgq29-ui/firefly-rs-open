@@ -27,19 +27,23 @@ impl Contacts {
         }
     }
     // Rear ribbons ride outside a tapered elliptical torso/hip collider.
-    // Keep the two edges on their authored sides of the sagittal plane.
-    pub fn drape(&self, x: Vec3, rest_x: f32) -> Vec3 {
+    // Keep the two edges on their authored sides of the sagittal plane and
+    // preserve front/back shell thickness so inner linings never Z-fight on mobile GPUs.
+    pub fn drape(&self, x: Vec3, n: Vec3, rest_x: f32) -> Vec3 {
         let mut local = self.to_local * (x - self.center);
+        let local_n = (self.to_local * n).normalize_or_zero();
         let influence = ((2.6 - local.z) / 1.8).clamp(0., 1.);
         let side = rest_x.signum();
         local.x += side * (0.37 - side * local.x).max(0.) * influence;
         let flare = ((-local.z + 0.3) / 3.1).clamp(0., 1.);
         let radius = 1.7 + 1.09 * flare;
-        let rear = (1.38 + 1.32 * flare) * (1. - (local.x / radius).powi(2)).max(0.).sqrt();
+        let shell_offset = 0.045 * local_n.y.max(0.);
+        let rear =
+            (1.38 + 1.32 * flare) * (1. - (local.x / radius).powi(2)).max(0.).sqrt() + shell_offset;
         local.y += (rear - local.y).max(0.) * influence;
         self.center + self.to_local.conjugate() * local
     }
-    pub fn push(&self, mut x: Vec3) -> Vec3 {
+    pub fn push(&self, mut x: Vec3, n: Vec3) -> Vec3 {
         if x.z > 13.5 {
             return x;
         }
@@ -53,6 +57,7 @@ impl Contacts {
         // Support the fabric outside both thighs. A convex support plane keeps
         // neighbouring pleats on the same side even when the knees cross.
         let u = self.to_local * (x - self.center);
+        let local_n = (self.to_local * n).normalize_or_zero();
         let hem = ((-u.z - 0.58) / 1.3).clamp(0., 1.);
         if hem > 0. {
             let dir = (u.truncate() * vec2(0.55, 1.)).normalize_or_zero();
@@ -65,7 +70,8 @@ impl Contacts {
                 let radius = 1.116 - 0.145 * along + 0.078 * (-dir.y).max(0.);
                 limit = limit.max(dir.dot(center.truncate()) + radius);
             }
-            let gap = limit - dir.dot(u.truncate());
+            let shell_offset = 0.025 * local_n.truncate().dot(dir).max(0.);
+            let gap = limit + shell_offset - dir.dot(u.truncate());
             // Ease into contact so an inset pleat does not pop between frames.
             let correction = if gap > 0.085 {
                 gap
@@ -92,10 +98,28 @@ mod tests {
                 to_local: rot.conjugate(),
             };
             let fold = rot * vec3(1., -1.24, 10.);
-            let adjusted = rot.conjugate() * c.push(fold);
+            let adjusted = rot.conjugate() * c.push(fold, rot * Vec3::NEG_Y);
             assert!(adjusted.y < -1.52 && (adjusted.z - 10.).abs() < 1e-5);
             let outside = rot * vec3(1., -2.8, 10.);
-            assert!(c.push(outside).distance(outside) < 1e-5);
+            assert!(c.push(outside, rot * Vec3::NEG_Y).distance(outside) < 1e-5);
         }
+    }
+
+    #[test]
+    fn drape_preserves_coat_tail_thickness() {
+        let c = Contacts {
+            capsules: vec![],
+            thighs: [(Vec3::ZERO, Vec3::NEG_Z); 2],
+            center: vec3(0., 0., 13.),
+            to_local: Quat::IDENTITY,
+        };
+        let inner = c.drape(vec3(1.2, 1.0, 10.5), Vec3::NEG_Y, 1.2);
+        let outer = c.drape(vec3(1.2, 1.04, 10.5), Vec3::Y, 1.2);
+        assert!(
+            outer.y - inner.y >= 0.04,
+            "inner={} outer={}",
+            inner.y,
+            outer.y
+        );
     }
 }

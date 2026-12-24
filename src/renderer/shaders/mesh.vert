@@ -18,6 +18,6 @@ void main(){
     float coverage=(resolution.y*focal)/max(1.,gl_Position.w);
     float pixels=width*clamp(resolution.y/955.,.63,2.45)*mix(.91,1.38,smoothstep(32.,278.,coverage));
     gl_Position.xy+=outward*2.*pixels*scale/resolution*gl_Position.w;
-    gl_Position.z+=.000012*gl_Position.w;
+    gl_Position.z+=.00006*gl_Position.w;
  }
 }

@@ -96,21 +96,22 @@ impl Mesh {
         let rotation = Mat3::from_quat(world.q);
         for (i, (v, r)) in m.vertices.iter().zip(&self.rest).enumerate() {
             let (p, basis) = deform(v, v.p + pose.delta[i], &pose.skin);
+            let b = rotation * basis;
+            let n = b * r.normal;
             let mut p = world.point(p);
             if r.skirt {
                 if let Some(c) = contacts {
-                    p = c.push(p)
+                    p = c.push(p, n)
                 }
             }
             if r.streamer {
                 if let Some(c) = contacts {
-                    p = c.drape(p, v.p.x);
+                    p = c.drape(p, n, v.p.x);
                 }
             }
-            let b = rotation * basis;
             out.push(Packed {
                 p,
-                n: b * r.normal,
+                n,
                 uv: v.uv + pose.uv[i],
                 sdir: b * r.sdir,
                 tangent: b * r.tangent,
