@@ -7,8 +7,8 @@ cd "$ROOT"
 
 SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
 NDK="${ANDROID_NDK_LATEST_HOME:-${ANDROID_NDK_HOME:-$(ls -d "$SDK/ndk/"* 2>/dev/null | sort -V | tail -n1)}}"
-BUILD_TOOLS="$(ls -d "$SDK/build-tools/"* | sort -V | tail -n1)"
-ANDROID_JAR="$(ls "$SDK/platforms/"android-*/android.jar | sort -V | tail -n1)"
+BUILD_TOOLS="$(ls -d "$SDK/build-tools/"* | grep -E '/[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n1)"
+ANDROID_JAR="$(ls "$SDK/platforms/"android-*/android.jar | grep -E '/android-[0-9]+/android\.jar$' | sort -V | tail -n1)"
 TOOLCHAIN="$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin"
 CLANG="$TOOLCHAIN/aarch64-linux-android24-clang"
 
