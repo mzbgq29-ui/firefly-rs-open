@@ -451,7 +451,7 @@ impl Motion {
                     0.,
                 )
             };
-            let poised = (spread + turn.max(0.)).min(1.);
+            let poised = (spread * 2.7 + turn.max(0.) * 1.4).min(1.);
             let stance = stance.lerp(vec3(side * 0.07, -0.38, 0.), poised * 0.81);
             let f = if right { 0. } else { stride };
             let arc = 4. * f * (1. - f);
@@ -460,14 +460,19 @@ impl Motion {
             } else {
                 0.
             };
+            // Keep the toe pivot planted, but let the sole turn with the hip
+            // before a quarter-turn can pull the supporting knee inwards.
             let foot = Quat::from_rotation_z(heading);
+            let pelvis = turn_step.yaw + 1.46 * turn;
+            let steer = (heading - pelvis).clamp(-0.27, 0.27);
+            let sole = Quat::from_rotation_z(pelvis + steer);
             let bearing = if right {
                 -0.28 - 0.063 * stride
             } else {
                 -0.31 + 0.58 * stride
             };
             let orientation =
-                Quat::from_rotation_z(bearing * (1. - poised) + side * 0.146 * poised);
+                Quat::from_rotation_z(bearing * (1. - poised) + side * 0.193 * poised);
             let angle = Quat::from_rotation_x(0.021 * raise + 0.033 * arc + heel);
             let toe = m.bones[goal + 1].p - from;
             let toe_roll = orientation * (toe - angle * toe);
@@ -476,7 +481,7 @@ impl Motion {
                 + vec3(-side * 0.19 * raise, 0., 0.081 * raise + 0.129 * arc)
                 + toe_roll;
             p.local[goal].t = pivot + foot * (position - pivot) - from;
-            p.local[goal].q = foot * orientation * angle;
+            p.local[goal].q = sole * orientation * angle;
         }
         p.fk(m);
         ik::feet(m, p);
@@ -522,7 +527,7 @@ impl Motion {
                 let lift = brush_height;
                 to += (vec3(-1.83, -1.57, 17.59) - idle) * lift
                     + vec3(-2.2, -6.4, 0.95) * lift * (1. - lift);
-                aim = aim.lerp(vec3(0.23, 0.056, 1.), hand_beat);
+                aim = aim.lerp(vec3(0.139, 0.044, 1.), hand_beat);
                 palm = palm.lerp(vec3(1., 0.21, -0.12), hand_beat);
                 to += (vec3(-1.69, -2.15, 16.47) - idle) * thought;
                 aim = aim.lerp(vec3(0.35, 0.11, 0.91), thought);
@@ -592,8 +597,8 @@ impl Motion {
             if right {
                 let tuck = sidewind.tuck + 0.6 * gust_at;
                 let temple = p.skin[15].point(vec3(
-                    -1.69 - 0.08 * tuck,
-                    -1.05 - 0.18 * sidewind.force,
+                    -1.926 - 0.098 * tuck,
+                    -1.227 - 0.21 * sidewind.force,
                     17.62 + 0.26 * sidewind.force,
                 ));
                 target = target.lerp(temple, ease((brush_height - 0.58) / 0.38));
