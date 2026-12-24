@@ -9,6 +9,7 @@ struct Options {
     size: (i32, i32),
     out: Option<PathBuf>,
     sequence: Option<PathBuf>,
+    action: bool,
     frames: u32,
     fps: u32,
     start: u32,
@@ -36,6 +37,7 @@ fn main() -> Result<()> {
         size: (864, 1080),
         out: None,
         sequence: None,
+        action: false,
         frames: 180,
         fps: 30,
         start: 0,
@@ -66,7 +68,10 @@ fn main() -> Result<()> {
                 }
                 return Ok(());
             }
-            "--render-turntable" => opts.sequence = Some(value()?.into()),
+            "--render-action" | "--render-turntable" => {
+                opts.action = flag == "--render-action";
+                opts.sequence = Some(value()?.into());
+            }
             "--frames" => opts.frames = value()?.parse()?,
             "--fps" => opts.fps = value()?.parse()?,
             "--frame-start" => opts.start = value()?.parse()?,
@@ -109,7 +114,7 @@ fn main() -> Result<()> {
             "--no-particles" => opts.particles = false,
             "--smoke" => opts.smoke = true,
             "--help" | "-h" => {
-                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--mood 1..7] [--gesture {GESTURES:?}] [--prop {PROPS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
+                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR | --render-action DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--mood 1..7] [--gesture {GESTURES:?}] [--prop {PROPS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
                 return Ok(());
             }
             _ => bail!("unknown argument {flag}"),

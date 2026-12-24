@@ -93,5 +93,15 @@ click '#face0'
 click '#cam2'
 sleep 3
 shot web_face.png
+# Check the published attribution and the clean photo view independently.
+badge=$(locate '#rights')
+curl -fsS "$base/element/$badge/text" | jq -e '.value | contains("miHoYo") and contains("神帝宇")'
+click '#credits summary'
+locate '#credits[open]' >/dev/null
+click '#hide'
+locate '#interface[data-hidden="yes"]' >/dev/null
+curl -fsS "$base/element/$badge/displayed" | jq -e '.value == false'
+click '#hide'
+locate '#interface[data-hidden="no"]' >/dev/null
 logs
 curl -fsS -X DELETE "$base" >/dev/null

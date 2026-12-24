@@ -111,6 +111,8 @@ pub struct Targets {
     pub hair: gl::Framebuffer,
     pub hair_depth: gl::Texture,
     pub hair_size: i32,
+    pub surface: gl::Framebuffer,
+    pub surface_depth: gl::Texture,
     pub locks: gl::Framebuffer,
     pub lock_depth: gl::Texture,
     pub bloom: Vec<BloomLevel>,
@@ -209,6 +211,8 @@ impl Targets {
         let mut targets = Self {
             samples: 0,
             format: gl::RGBA8,
+            surface: fb()?,
+            surface_depth: texture(g)?,
             locks: fb()?,
             lock_depth: texture(g)?,
             hair: fb()?,
@@ -264,6 +268,17 @@ impl Targets {
                 h
             ),
             "lock depth"
+        );
+        ensure!(
+            attach(
+                g,
+                targets.surface,
+                targets.surface_depth,
+                gl::DEPTH_COMPONENT24,
+                w,
+                h
+            ),
+            "camera depth"
         );
         for samples in [8, 4, 2, 0] {
             if samples > [0, 8, 4, 2, 0][tier].min(caps.samples) {
@@ -328,6 +343,8 @@ impl Targets {
             g.delete_texture(l.tex)
         }
         g.delete_texture(self.hair_depth);
+        g.delete_texture(self.surface_depth);
+        g.delete_framebuffer(self.surface);
         g.delete_texture(self.lock_depth);
         g.delete_framebuffer(self.locks);
         for f in [

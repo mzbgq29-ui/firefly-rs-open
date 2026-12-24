@@ -1,6 +1,7 @@
 in vec3 P,N,T;
 in vec2 uv;
-uniform sampler2D baseMap,capMap,toonMap,hairMap,lockMap;
+uniform sampler2D baseMap,capMap,toonMap,hairMap,lockMap,surfaceDepth;
+uniform float focal,horizonY;
 uniform mat4 view,invHead,hairVP;
 uniform vec3 eye;
 uniform vec4 tint,ink;
@@ -15,6 +16,29 @@ vec3 grade(vec3 c){
  if(environment==2)return c*vec3(.61,.79,1.02)+vec3(.001,.006,.01);
  return c;
 }
+// Perspective depth is reciprocal in camera distance. Derive the local
+// sampling radius from the projection and raster height, never a fixed UV offset.
+float depthAt(sampler2D depthTex,vec2 px){
+    ivec2 size=textureSize(depthTex,0);
+    float z=texelFetch(depthTex,clamp(ivec2(px),ivec2(0),size-1),0).r;
+    return 1./mix(4.,1./650.,z);
+}
+float projectedScale(){
+    return float(textureSize(surfaceDepth,0).y)*focal*gl_FragCoord.w;
+}
+vec3 silhouette(vec3 n,vec3 c,float direct){
+    vec2 axis=(mat3(view)*n).xy;
+    vec2 outward=axis*inversesqrt(.024+dot(axis,axis));
+    float scale=projectedScale();
+    float w=clamp(.038*scale,.9,3.2);
+    float z=1./gl_FragCoord.w;
+    float stepDepth=depthAt(surfaceDepth,gl_FragCoord.xy+outward*w)-z;
+    float visible=smoothstep(.18,.44,stepDepth);
+    float lobe=smoothstep(.04,.58,direct+.18*axis.y);
+    float strength=kind==5?.112:kind==7?.073:.094;
+    vec3 rim=environment==1?vec3(1.,.655,.392):vec3(.724,.795,1.);
+    return c+visible*lobe*strength*rim;
+}
 float hairShade(){
  vec3 q=(hairVP*vec4(P,1.)).xyz*.5+.5;
  float s=0.;
@@ -22,7 +46,12 @@ float hairShade(){
    float z=texture(hairMap,q.xy+vec2(i,j)*.003).r;
    s+=step(z+.001,q.z);
  }
- return s/9.;
+ vec2 direction=(mat3(view)*light).xy;
+ vec2 samplePx=gl_FragCoord.xy+direction*projectedScale()*.097;
+ float diff=1./gl_FragCoord.w-depthAt(lockMap,samplePx);
+ // Exclude the back of the head and shells far from the cheek.
+ float local=smoothstep(.005,.061,diff)*(1.-smoothstep(.64,1.28,diff));
+ return max(s/9.,.78*local);
 }
 vec3 face(vec3 base,vec3 hp,vec3 L,vec3 V){
  // The painted face already contains lid, lip and jaw shading. Only modulate its pigment.
@@ -62,12 +91,12 @@ vec3 face(vec3 base,vec3 hp,vec3 L,vec3 V){
 vec3 eyes(vec3 c,vec3 hp){
  float dx=(abs(hp.x)-.456)/.27;
  float lid=smoothstep(18.70,18.72,hp.z+.096*dx*dx);
- float shade=max(.72*lid,.39*hairShade());
+ float shade=max(.77*lid,.48*hairShade());
  if(kind==8)return c*mix(vec3(1.02,1.01,1.02),vec3(.55,.54,.68),shade);
  if(uv.y<.68)return c*1.5;
  vec2 q=(uv-vec2(.126,.853))/vec2(.098,.107);
  float top=smoothstep(-.77,.28,-q.y);
- c*=mix(vec3(1.06,.96,.95),vec3(.76,.67,.86),top);
+ c*=mix(vec3(1.06,.96,.95),vec3(.64,.58,.73),top);
  c=mix(c,vec3(.035,.124,.202),.29*spot((q+vec2(0.,.18))/vec2(.24,.5)));
  c*=1.-shade*.29;
  c+=vec3(.114,.038,.023)*spot((q-vec2(.0,.57))/vec2(.54,.26));
@@ -95,11 +124,16 @@ float band(float d){
 }
 vec3 litBands(vec3 a,float d,float vis,bool skin){
    float t=d+.045;
-   float lit=band(t)*smoothstep(.33,.68,vis);
+   float lit=band(t)*smoothstep(.32,.665,vis);
    float fringe=(band(t+.046)-band(t))*step(.48,vis);
    float deep=1.-band(d+.49);
-   vec3 shade=skin?vec3(.88,.617,.571):vec3(.56,.546,.645);
-   vec3 lightTint=skin?vec3(1.013,.973,.953):vec3(.969,.973,.991);
+   // Anchor each ramp at the same diffuse white and vary the chroma in shade.
+   float warm=environment==1?.95:environment==2?.12:.58;
+   vec3 cool=vec3(.425,.467,.619),sunset=vec3(.634,.479,.503);
+   vec3 shade=skin?mix(vec3(.81,.586,.60),vec3(.94,.644,.56),warm):mix(cool,sunset,warm);
+   if(kind==10||kind==15)shade*=vec3(.808,.824,.85);
+   if(kind==13)shade*=vec3(1.055,1.094,1.076);
+   vec3 lightTint=skin?vec3(1.04,.989,.961):vec3(.994,.986,1.014);
    shade*=1.-.16*deep;
    vec3 ramp=mix(shade,lightTint,lit);
    ramp=mix(ramp,skin?vec3(.974,.69,.635):vec3(.737,.65,.70),.77*fringe);
@@ -130,8 +164,12 @@ vec3 hair(vec3 a,vec3 hp,vec3 v,float x,float vis){
     float strand=dot(normalize(T+vec3(1e-6)),normalize(light+v));
     float y=dot(a,vec3(.27,.61,.12));
     float silk=spot(vec2((hp.z-19.645+.06*hp.x*hp.x)/.135,strand*2.4));
-    c*=1.+silk*lit*(1.-back)*smoothstep(.51,.78,y)*vec3(.076,.057,.036);
-    float overlap=innerLine()*(.32+.47*back);
+    c*=1.+silk*lit*(1.-back)*smoothstep(.51,.78,y)*vec3(.123,.091,.067);
+    // Preserve brush marks in the pearl-silver plateau and tint the undulating underlayer.
+    float low=(1.-smoothstep(14.56,18.98,hp.z))*back;
+    c*=mix(vec3(1.),vec3(.687,.685,.692),low);
+    c*=mix(vec3(1.),vec3(.954,.939,.943),back*(1.-lit));
+    float overlap=innerLine()*(.42+.43*back);
     c*=mix(vec3(1.),vec3(.11,.081,.105),overlap);
     return c;
 }
@@ -142,7 +180,13 @@ vec3 cloth(vec3 a,vec3 n,vec3 v,float x,float vis){
        float lit=band(x+.11)*smoothstep(.25,.66,vis);
        vec3 tint=mix(vec3(.58,.568,.741),vec3(.944,.922,1.037),lit);
        float velvet=smoothstep(.41,.93,nv);
-       return a*tint*mix(vec3(.927,.926,1.),vec3(1.055,1.014,1.),velvet);
+       float dark=1.-smoothstep(.07,.25,dot(a,vec3(.27,.62,.11)));
+       vec3 weave=a*mix(vec3(1.),vec3(.461,.477,.967),dark);
+       vec3 stockings=weave*tint*mix(vec3(.86,.825,.964),vec3(1.076,1.028,1.),velvet);
+       // Only the luminous horizon scatters onto the fabric, never an object-space band.
+       float h=(gl_FragCoord.y-horizonY)/float(textureSize(surfaceDepth,0).y);
+       if(environment==0)stockings+=vec3(.034,.017,.089)*exp(-sq(h/.034))*dark;
+       return stockings;
     }
     bool skin=kind==4;
     if(skin&&P.z>17.1&&P.z<18.14&&length(P.xy)<.92){
@@ -159,7 +203,7 @@ vec3 cloth(vec3 a,vec3 n,vec3 v,float x,float vis){
     if(kind==12)c*=vec3(.55,.514,.625);
     if(kind==10||kind==0||kind==15){
        float coffee=(1.-smoothstep(.084,.216,Y))*(1.-aqua);
-       vec3 dye=kind==15?vec3(.855,.705,.724):vec3(.538,.433,.43);
+       vec3 dye=kind==15?vec3(.855,.705,.724):vec3(.42,.288,.285);
        c*=mix(vec3(1.),dye,coffee);
     }
     if(kind==11)c*=vec3(.89,.806,.738);
@@ -174,7 +218,7 @@ vec3 cloth(vec3 a,vec3 n,vec3 v,float x,float vis){
        if(mode==1)c*=mix(vec3(1.),mc,metal);
        else c+=mc*metal*.86;
        float nh=max(0.,dot(n,normalize(light+v)));
-       c+=metal*vec3(.52,.362,.168)*smoothstep(.979,.986,nh)*vis;
+       c+=metal*vec3(.627,.46,.238)*smoothstep(.966,.98,nh)*vis;
        c=min(c,vec3(1.12));
     }
     // Restrict HDR energy to bright inlays, the weapon core and the rear ornament.
@@ -215,6 +259,7 @@ void main(){
     float vis=visibility(P,x);
     if(kind==5)c=hair(a.rgb,hp,v,x,vis);
     else c=cloth(a.rgb,n,v,x,vis);
+    if(kind!=4)c=silhouette(n,c,x);
  }
  if(environment!=0&&kind!=1&&kind!=2&&kind!=3&&kind!=8&&kind!=9){
    float bounce=smoothstep(-.32,.77,dot(n,v))*(1.-smoothstep(-.32,.48,x));

@@ -9,6 +9,7 @@ use anyhow::Result;
 use glam::*;
 pub struct View {
     pub eye: Vec3,
+    pub focal: f32,
     pub view: Mat4,
     pub vp: Mat4,
 }
@@ -66,10 +67,10 @@ pub struct Orbit {
 impl Orbit {
     fn preset(i: usize) -> Self {
         let (yaw, pitch, span, z) = match i {
-            1 => (0.105, 0.035, 12.28, 15.22),
+            1 => (0.105, 0.035, 12.55, 15.4),
             2 => (-0.055, 0.018, 5.13, 18.48),
-            3 => (std::f32::consts::PI, 0.05, 24., 10.35),
-            _ => (0., 0.029, 23.33, 10.25),
+            3 => (std::f32::consts::PI, 0.046, 26.75, 12.73),
+            _ => (0., 0.046, 26.75, 12.73),
         };
         Self {
             yaw,
@@ -79,7 +80,9 @@ impl Orbit {
         }
     }
     fn view(&self, aspect: f32, offset: Vec3) -> View {
-        let half = 0.20_f32;
+        // A modest telephoto perspective keeps the head-to-boot ratio stable.
+        let full = ((self.span - 12.) / 12.).clamp(0., 1.);
+        let half = 0.20 - 0.039 * full;
         let r = self.span * 0.5 / half.tan() * (0.55 / aspect).max(1.);
         let at = self.center + offset;
         let eye = at
@@ -88,6 +91,7 @@ impl Orbit {
         View {
             view,
             eye,
+            focal: 0.5 / half.tan(),
             vp: Mat4::perspective_rh_gl(half * 2., aspect, 0.25, 650.) * view,
         }
     }
@@ -139,7 +143,7 @@ impl Live {
         if self.scene.motion.prop == 2 {
             let full = ((desired.span - 14.) / 8.).clamp(0., 1.);
             desired.span += full * 4.15;
-            desired.center += vec3(-1.65, 0., 1.79) * full;
+            desired.center += vec3(-1.65, 0., 0.74) * full;
         }
         let o = &mut self.orbit;
         if self.scene.motion.t == 0. {

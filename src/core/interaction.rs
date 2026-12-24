@@ -3,7 +3,7 @@ use super::live_app::Live;
 use glam::*;
 use std::collections::BTreeMap;
 
-pub const LINES: [&str; 12] = [
+pub const LINES: [&str; 14] = [
     "在这里，我们可以慢一点。",
     "嗨，又见面了。",
     "这份光，我想和你一起守护。",
@@ -16,6 +16,8 @@ pub const LINES: [&str; 12] = [
     "这一刻，我会好好记住。",
     "不用担心，交给我。",
     "那颗星星，今晚也在呢。",
+    "那天在天台上，风也这么轻。",
+    "风起了……一起在这里待一会儿吧。",
 ];
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Hit {

@@ -64,7 +64,7 @@ impl Springs {
         } else {
             Vec3::ZERO
         };
-        let accel = ((speed - self.speed) * 60.).clamp_length_max(20.);
+        let accel = p.skin[2].q.conjugate() * ((speed - self.speed) * 60.).clamp_length_max(20.);
         self.ready = true;
         self.last = head;
         self.speed = speed;
@@ -91,15 +91,18 @@ impl Springs {
             if b.name.starts_with("qz_0_") {
                 let radial = vec2(b.p.y, -b.p.x).normalize_or_zero();
                 goal += radial
-                    * (field.spread * 0.31 + gust * 0.17 + field.lift * 0.26 * b.p.x.abs().min(1.));
+                    * (field.spread * 0.28 + gust * 0.17 + field.lift * 0.26 * b.p.x.abs().min(1.));
             } else if b.name.starts_with("hf") || b.name.contains("jd") || b.name.starts_with("wt")
             {
                 goal += vec2(
-                    0.032 * field.charge + 0.013 * field.spread,
-                    -side * 0.022 * field.spread,
+                    0.019 * field.charge + 0.009 * field.spread,
+                    -side * 0.017 * field.spread,
                 );
             }
-            s.velocity += ((goal - s.angle) * 105. - s.velocity * 14.) / 60.;
+            // Roots respond first. Long ends trail the same gesture with more inertia.
+            let trail = ((17. - b.p.z) / 8.).clamp(0., 1.);
+            let rate = 12.4 - 4.35 * trail;
+            s.velocity += ((goal - s.angle) * (rate * rate) - s.velocity * (rate * 1.36)) / 60.;
             s.angle += s.velocity / 60.;
             p.local[s.index].q *=
                 Quat::from_rotation_x(s.angle.x) * Quat::from_rotation_y(s.angle.y)

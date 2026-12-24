@@ -262,6 +262,7 @@ impl Renderer {
                 match pass {
                     Pass::Hair if k != 5 => continue,
                     Pass::Brow if k != 9 => continue,
+                    Pass::Surface if transparent || matches!(k, 2 | 3 | 8 | 9) => continue,
                     Pass::Depth if transparent || mat.flags & 4 == 0 => continue,
                     Pass::Shell if transparent || mat.flags & 16 == 0 => continue,
                     Pass::Solid if transparent => continue,
@@ -271,7 +272,7 @@ impl Renderer {
                 if pass == Pass::Solid {
                     g.stencil_func(gl::ALWAYS, i32::from(k == 5), 0xff);
                 }
-                if !matches!(pass, Pass::Depth | Pass::Hair) {
+                if !matches!(pass, Pass::Depth | Pass::Hair | Pass::Surface) {
                     n.int(g, "overlay", i32::from(pass == Pass::Brow));
                     if pass == Pass::Shell {
                         g.enable(gl::CULL_FACE);
@@ -346,6 +347,10 @@ impl Renderer {
             p.depth.bind(g);
             p.depth.mat(g, "vp", v.vp);
             self.draw(scene, Pass::Hair);
+            // Separate depth-only target, never attached while sampling in the color pass.
+            g.bind_framebuffer(gl::FRAMEBUFFER, Some(t.surface));
+            g.clear(gl::DEPTH_BUFFER_BIT);
+            self.draw(scene, Pass::Surface);
         }
         let head = scene.motion.pose.skin[15];
         let inv_head = Mat4::from_rotation_translation(head.q, head.t).inverse();
@@ -388,11 +393,13 @@ impl Renderer {
         self.lighting(&p.stage, v);
         p.stage.mat(g, "inverseVP", v.vp.inverse());
         p.stage.resolution(g, t.size);
-        p.stage.float(g, "phase", scene.motion.phase.unwrap_or(0.));
+        let axes = v.view.transpose().x_axis.truncate();
+        p.stage.v3(g, "sideAxis", axes);
+        p.stage.float(g, "phase", axes.y.atan2(axes.x));
         p.stage.float(
             g,
             "horizon",
-            (0.5 + 0.5 * v.vp.project_point3(vec3(0., 0., 5.34)).y).clamp(-0.3, 0.54),
+            (0.5 + 0.5 * v.vp.project_point3(vec3(0., 0., 5.47)).y).clamp(-0.3, 0.54),
         );
         g.draw_arrays(gl::TRIANGLES, 0, 3);
         g.enable(gl::DEPTH_TEST);
@@ -404,6 +411,13 @@ impl Renderer {
         p.npr.mat(g, "hairVP", hair_vp);
         p.npr.sampler(g, "hairMap", 4, t.hair_depth);
         p.npr.sampler(g, "lockMap", 5, t.lock_depth);
+        p.npr.sampler(g, "surfaceDepth", 6, t.surface_depth);
+        p.npr.float(g, "focal", v.focal);
+        p.npr.float(
+            g,
+            "horizonY",
+            (0.5 + 0.5 * v.vp.project_point3(vec3(0., 0., 5.47)).y) * h as f32,
+        );
         g.enable(gl::STENCIL_TEST);
         g.stencil_op(gl::KEEP, gl::KEEP, gl::REPLACE);
         p.npr.float(g, "pulse", scene.motion.pulse);
@@ -513,6 +527,7 @@ impl Renderer {
 }
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Pass {
+    Surface,
     Hair,
     Brow,
     Depth,

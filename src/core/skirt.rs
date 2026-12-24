@@ -2,6 +2,9 @@ use super::{body::Pose, pmx::Model};
 use glam::*;
 pub struct Contacts {
     capsules: Vec<(Vec3, Vec3, f32)>,
+    thighs: [(Vec3, Vec3); 2],
+    center: Vec3,
+    to_local: Quat,
 }
 impl Contacts {
     pub fn new(m: &Model, p: &Pose, hand: bool, arm: bool) -> Self {
@@ -15,7 +18,13 @@ impl Contacts {
                 capsules.push((p.joint(m, elbow), w, 0.52))
             }
         }
-        Self { capsules }
+        let thighs = [(68, 69), (72, 73)].map(|(i, j)| (p.joint(m, i), p.joint(m, j)));
+        Self {
+            capsules,
+            thighs,
+            center: p.joint(m, 13),
+            to_local: p.skin[13].q.conjugate(),
+        }
     }
     pub fn push(&self, mut x: Vec3) -> Vec3 {
         if x.z > 13.5 {
@@ -28,6 +37,52 @@ impl Contacts {
                 x += d.normalize_or_zero() * (r - d.length()).min(0.28)
             }
         }
+        // Support the fabric outside both thighs. A convex support plane keeps
+        // neighbouring pleats on the same side even when the knees cross.
+        let u = self.to_local * (x - self.center);
+        let hem = ((-u.z - 0.58) / 1.3).clamp(0., 1.);
+        if hem > 0. {
+            let dir = (u.truncate() * vec2(0.55, 1.)).normalize_or_zero();
+            let mut limit = 0_f32;
+            for &(hip, knee) in &self.thighs {
+                let along = ((hip.z - x.z) / (hip.z - knee.z).max(0.01)).clamp(0., 1.);
+                let center = self.to_local * (hip.lerp(knee, along) - self.center);
+                // The mesh here includes the outer stocking seam. Give the
+                // inward folds enough clearance when a knee is forward of the hip.
+                let radius = 1.116 - 0.145 * along + 0.078 * (-dir.y).max(0.);
+                limit = limit.max(dir.dot(center.truncate()) + radius);
+            }
+            let gap = limit - dir.dot(u.truncate());
+            // Ease into contact so an inset pleat does not pop between frames.
+            let correction = if gap > 0.085 {
+                gap
+            } else {
+                (gap + 0.085).max(0.).powi(2) / 0.34
+            };
+            x += self.to_local.conjugate() * (dir * correction * hem).extend(0.);
+        }
         x
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn forward_thigh_support_rotates_with_the_pelvis() {
+        for yaw in [0., 1.5, -2.3] {
+            let rot = Quat::from_rotation_z(yaw);
+            let c = Contacts {
+                capsules: vec![],
+                thighs: [-1., 1.].map(|x| (rot * vec3(x, 0., 12.), rot * vec3(x, -1.2, 7.))),
+                center: vec3(0., 0., 13.),
+                to_local: rot.conjugate(),
+            };
+            let fold = rot * vec3(1., -1.24, 10.);
+            let adjusted = rot.conjugate() * c.push(fold);
+            assert!(adjusted.y < -1.52 && (adjusted.z - 10.).abs() < 1e-5);
+            let outside = rot * vec3(1., -2.8, 10.);
+            assert!(c.push(outside).distance(outside) < 1e-5);
+        }
     }
 }

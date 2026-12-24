@@ -6,7 +6,7 @@ layout(location=4) in vec3 strand;
 layout(location=5) in float scale;
 uniform mat4 vp,view;
 uniform vec2 resolution;
-uniform float width;
+uniform float width,focal;
 out vec3 P,N,T;
 out vec2 uv;
 void main(){
@@ -15,7 +15,8 @@ void main(){
  if(width>0.){
     vec3 d=mat3(view)*shell;
     vec2 outward=d.xy*inversesqrt(dot(d.xy,d.xy)+0.045);
-    float pixels=width*clamp(resolution.y/920.,0.72,2.8)*clamp(1.48-gl_Position.w*.009,.82,1.35);
+    float coverage=(resolution.y*focal)/max(1.,gl_Position.w);
+    float pixels=width*clamp(resolution.y/955.,.63,2.45)*mix(.91,1.38,smoothstep(32.,278.,coverage));
     gl_Position.xy+=outward*2.*pixels*scale/resolution*gl_Position.w;
     gl_Position.z+=.000012*gl_Position.w;
  }

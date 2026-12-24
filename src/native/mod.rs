@@ -155,19 +155,27 @@ impl Host {
         if let Some(dir) = &o.sequence {
             std::fs::create_dir_all(dir)?;
             // Reproduce the same fixed-step history for every shard, without drawing skipped frames.
-            let mut tick = -180_i64;
+            let mut tick = if o.action { 1 } else { -180_i64 };
             for i in 0..o.end.unwrap_or(o.frames) {
                 let last = i64::from(i) * 60 / i64::from(o.fps);
                 while tick <= last {
-                    let phase = (tick as f64 * f64::from(o.fps) / (60. * f64::from(o.frames)))
-                        .rem_euclid(1.) as f32;
-                    host.live.cycle_tick(phase, aspect);
+                    if o.action {
+                        host.live.advance(1. / 60., aspect);
+                    } else {
+                        let phase = (tick as f64 * f64::from(o.fps) / (60. * f64::from(o.frames)))
+                            .rem_euclid(1.) as f32;
+                        host.live.cycle_tick(phase, aspect);
+                    }
                     tick += 1;
                 }
                 if i < o.start {
                     continue;
                 }
-                let view = host.live.cycle_view(i as f32 / o.frames as f32, aspect);
+                let view = if o.action {
+                    host.live.advance(0., aspect)
+                } else {
+                    host.live.cycle_view(i as f32 / o.frames as f32, aspect)
+                };
                 unsafe {
                     host.renderer.frame(
                         &host.live.scene,

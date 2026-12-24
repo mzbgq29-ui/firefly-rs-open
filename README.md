@@ -12,7 +12,9 @@
 - **全身**　拖动舞台环绕角色。主光随镜头移动，头发、肩带和外套在背面保留层次。
 - **面部**　观察刘海投影和眼睑。正脸的颊影沿颧骨收拢，转到侧面时切换到暖桃色暗面。
 - **背面**　银发与青绿发尾保留原始手绘纹理。打开「舞台」切换微风，观察发束、蝴蝶结与裙褶。
-- **动作**　试试挥手、变身启动和双手合心。按 Z 隐藏界面，按 S 导出不含 HUD 的 PNG。
+- **动作**　14 个动作可选。试试天台拢发、清风拂发、变身启动和格拉默挥斩。按 Z 隐藏界面，按 S 导出不含 HUD 的 PNG。
+
+[环绕与动作短片](https://github.com/mzbgq29-ui/firefly-rs-open/releases) 随本次桌面构建发布。影片为无声演示，玩家参考帧仅在开发阶段用于本地对照。
 
 ## 从公开构建开始
 
@@ -42,6 +44,27 @@ python3 -m http.server 8080
 - 网页键盘支持 F1–F4、F5–F8、1–7、左右箭头切换并播放、R、Home、Space、P、C、W、V、M、B、E、L。部分浏览器会保留系统快捷键，触控面板可完成同样操作。
 
 [网页宿主](src/web) 使用 wasm-bindgen、web-sys 和 glow。Rust 负责异步读取文件、PNG 解码、DOM 状态、Pointer Events、RAF、WebGL 2 和画布导出。HTML 仅启动模块，着色器与原生宿主共享。浏览器按 DPR、像素总量与长边限制设置画布，控制高分屏显存占用。WebGL 2 查询浮点扩展以及颜色、深度模板缓冲均支持的 MSAA 采样数。
+
+## 动作编排与摄影
+
+在「动作」页选择「天台拢发」「清风拂发」「双手合心」「变身启动」或「格拉默挥斩」。手势会带出相应表情和道具。天台拢发、清风拂发也会在普通待机中间歇出现。环绕影片独立使用循环待机，避免一次性演出在片尾截断。
+
+- [表演曲线](src/core/choreography.rs) 使用分段三次 Hermite 插值。给收势、停顿、过冲分别设定关键点，局部极值处保持零切线。动作有独立时钟，切换时旧动作继续沿自身时间线淡出。
+- [全身驱动](src/core/motion.rs) 在 FK 之前处理骨盆、腰胸、锁骨和颈部，再用解析 IK 求解四肢。转身由八个交替脚步组成，支撑脚保持落点，摆动脚抬起再放下。拢发和挥手让腕部、各指晚于肩肘到位，拇指单独控制。
+- [布料和发丝](src/core/spring.rs) 响应头部加速度、风场、变身冲量和旋转。裙褶由根部展开，接触修正按手与前臂位置处理。该模拟没有覆盖任意动作组合的全身自碰撞。
+
+固定机位序列与环绕序列共用 `--frames`、`--fps`、`--frame-start` 和 `--frame-end`。以下示例输出 4 秒、24 fps 的天台拢发。动作名不区分大小写。
+
+```sh
+./firefly --render-action frames --gesture Rooftop --preset waist --azimuth 350 \
+  --frames 96 --fps 24 --size 960x1200 --quality high
+```
+
+## 深度与色阶
+
+- 相机深度预绘和发束深度图分开保存。以像素覆盖量和视距计算采样半径，比较相邻表面的线性深度，只在受光侧的真实遮挡边缘给出细亮线。面部沿主光的屏幕投影查询近处发丝，再结合头部空间的发影和颊影。旋转时两张图随镜头更新。
+- 皮肤、衣料与银发保留原贴图。冷暖阴影色阶随环境混合，袜面暗色染料和刺绣分开处理，展台地平线附近有弱的屏幕空间散射。金属与发光件使用独立阈值。PMX 不带游戏的完整光照图和脸部距离场，这里采用解析近似。
+- 实现参考了社区的 StarRailNPRShader 和 HonkaiStarRailToonShader 所讨论的视空间深度、分区阴影与轮廓原理。本站使用独立编写的 Rust 与 GLSL，不打包第三方 HLSL 或参考帧。
 
 ## 环绕序列与循环影片
 
@@ -79,7 +102,7 @@ python3 -m http.server 8080
 | `--time` | 起始秒数 0–600，按 60 Hz 从初始姿态推进，默认 0 |
 | `--mood` | 1 Calm 平静、2 Warm 温暖、3 Cheerful 欢快、4 Resolute 坚定、5 Concerned 关切、6 Shy 害羞、7 Surprised 惊讶 |
 | `--prop` | none 默认、henshin 萨姆变身器、weapon 武器 |
-| `--gesture` | idle 呼吸、wave 挥手、cradle 轻捧、turn 转身、guard 警戒、ignition 变身、spin 旋转、curtsey 提裙、thoughtful 托腮、heart 合心、flourish 挥斩、stargaze 眺望。未指定时按道具选 idle、cradle 或 guard |
+| `--gesture` | idle 呼吸、wave 挥手、cradle 轻捧、turn 转身、guard 警戒、ignition 变身、spin 旋转、curtsey 提裙、thoughtful 托腮、heart 合心、flourish 挥斩、stargaze 眺望、rooftop 天台拢发、breeze 清风拂发。未指定时按道具选 idle、cradle 或 guard |
 | `--lighting` | studio 星穹展台（默认）、golden 匹诺康尼暖暮、night 秘密基地萤火夜 |
 | `--no-particles` | 关闭萤火粒子 |
 | `--inspect` | 直接打印三个模型的结构、骨骼、材质、Morph 和物理数据 |

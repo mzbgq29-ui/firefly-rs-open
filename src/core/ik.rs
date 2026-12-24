@@ -24,7 +24,7 @@ pub fn solve(m: &Model, p: &mut Pose, [i, j, k]: [usize; 3], target: Vec3, pole:
 pub fn feet(m: &Model, p: &mut Pose) {
     for (i, goal) in [(58, 6), (62, 9)] {
         let target = p.joint(m, goal);
-        let q = solve(m, p, [i, i + 1, i + 2], target, Vec3::NEG_Y);
+        let q = solve(m, p, [i, i + 1, i + 2], target, p.skin[2].q * Vec3::NEG_Y);
         p.local[i + 2].q = q.conjugate() * p.skin[goal].q;
     }
 }

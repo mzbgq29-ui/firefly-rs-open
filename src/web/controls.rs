@@ -7,7 +7,7 @@ use web_sys::{
     Document, Element, Event, EventTarget, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent,
 };
 
-const ACTIONS: [&str; 12] = [
+const ACTIONS: [&str; 14] = [
     "悠闲待机",
     "温柔挥手",
     "轻捧变身器",
@@ -20,6 +20,8 @@ const ACTIONS: [&str; 12] = [
     "双手合心",
     "格拉默挥斩",
     "眺望星空",
+    "天台拢发",
+    "清风拂发",
 ];
 const MOODS: [&str; 7] = ["平静", "温暖", "欢快", "坚定", "关切", "害羞", "惊讶"];
 const LIGHTS: [&str; 3] = ["星穹展示厅", "黄金时刻", "秘密基地"];
@@ -282,8 +284,8 @@ impl Player {
             "KeyC" => format!("light{}", (self.live.scene.lighting + 1) % 3),
             "KeyV" => format!("wind{}", (a.breeze + 1) % 3),
             "KeyW" => format!("prop{}", (a.prop + 1) % 3),
-            "ArrowRight" => format!("act{}", (a.goal + 1) % 12),
-            "ArrowLeft" => format!("act{}", (a.goal + 11) % 12),
+            "ArrowRight" => format!("act{}", (a.goal + 1) % ACTIONS.len()),
+            "ArrowLeft" => format!("act{}", (a.goal + ACTIONS.len() - 1) % ACTIONS.len()),
             "KeyR" | "Home" => "reset".into(),
             "KeyS" => "photo".into(),
             "KeyB" => "blink".into(),

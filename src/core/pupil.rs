@@ -12,6 +12,8 @@ pub struct Eyes {
     pub vowel: usize,
     pub offset: Vec2,
     pub smile: f32,
+    pub closure: f32,
+    pub affection: f32,
     pub blush: f32,
     pub surprise: f32,
     aim: Vec2,
@@ -28,6 +30,8 @@ impl Default for Eyes {
             vowel: 0,
             offset: Vec2::ZERO,
             smile: 0.,
+            closure: 0.,
+            affection: 0.,
             blush: 0.,
             surprise: 0.,
             aim: Vec2::ZERO,
@@ -63,11 +67,15 @@ impl Eyes {
         p.local[56].q = Quat::from_rotation_z(self.aim.x) * Quat::from_rotation_x(-self.aim.y);
         let pulse =
             |x: f32| ((1. - x.abs() / 0.105).clamp(0., 1.) * std::f32::consts::FRAC_PI_2).sin();
-        let blink = pulse(t - self.manual - 0.10).max(if self.auto {
-            pulse(cycle.map_or(t % 4.73 - 3.32, |a| a - 0.62))
-        } else {
-            0.
-        });
+        let blink = self
+            .closure
+            .clamp(0., 1.)
+            .max(pulse(t - self.manual - 0.10))
+            .max(if self.auto {
+                pulse(cycle.map_or(t % 4.73 - 3.32, |a| a - 0.62))
+            } else {
+                0.
+            });
         if self.face > 0 {
             p.morph(m, FACES[self.face - 1], 1.)
         } else {
@@ -98,7 +106,11 @@ impl Eyes {
         if self.vowel > 0 {
             p.morph(m, MOUTH[self.vowel - 1], 0.82)
         } else {
-            p.morph(m, 52, self.smile * 0.38 + self.blush * 0.18);
+            p.morph(
+                m,
+                52,
+                self.smile * 0.38 + self.blush * 0.18 + self.affection * 0.19,
+            );
             for (i, b, v) in [
                 (0, 52, 0.16),
                 (1, 52, 0.34),
