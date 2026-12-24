@@ -41,7 +41,7 @@ Model attribution / 模之屋借物表示例
 【模型版权】miHoYo
 【模型发布】模之屋《崩坏：星穹铁道》官方发布
 【模型编辑】神帝宇
-【渲染与程序动作】firefly-rs
+【渲染与待机】firefly-rs
 
 请遵守原配布页全部条款。允许修改模型，使用需书写完整借物表。
 禁止商用，禁止二次配布，禁止用于制作视频之外的用途。
@@ -57,11 +57,11 @@ Online showcase / 非商业互动展示
 https://mzbgq29-ui.github.io/firefly-rs-open/
 
 本项目的原创 Rust 代码、网页代码和 GLSL 着色器采用 Apache-2.0。
-角色、道具模型与贴图版权归 miHoYo / HoYoverse 所有，不适用 Apache-2.0。
+角色模型与贴图版权归 miHoYo / HoYoverse 所有，不适用 Apache-2.0。
 仅限非商业同人学习与实时渲染技术展示。维护者已确认本项目公开分发和
 在线互动的额外授权。该授权不转授，访客仍须遵守原配布页全部条件。
 
-All model, prop and texture rights remain with miHoYo / HoYoverse.
+All model and texture rights remain with miHoYo / HoYoverse.
 The maintainer confirms project-specific permission for public distribution
 and interactive display. This permission is not sublicensed to visitors.
 The original distribution terms remain applicable. See assets/使用规则.txt.

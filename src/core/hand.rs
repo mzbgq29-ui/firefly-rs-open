@@ -29,30 +29,20 @@ pub struct Wrist {
     angles: Vec3,
     valid: bool,
 }
-pub struct Intent {
-    pub forward: Vec3,
-    pub palm: Vec3,
-    pub blade: Option<Vec3>,
-}
 impl Wrist {
-    pub fn solve(&mut self, m: &Model, p: &mut Pose, w: usize, lower: Quat, goal: Intent) -> Quat {
-        let side = if w == 31 { -1. } else { 1. };
+    pub fn relax(
+        &mut self,
+        m: &Model,
+        p: &mut Pose,
+        w: usize,
+        lower: Quat,
+        chest: Quat,
+        side: f32,
+    ) -> Quat {
         let basis = bind(m, w);
         let rest = lower * basis;
-        let axis = rest * Vec3::X;
-        let mut forward = goal.forward.try_normalize().unwrap_or(axis);
-        let lateral = if let Some(blade) = goal.blade {
-            // The blade is a fixed axis in the grip. Aim by pronating the
-            // forearm, with the fingers closing across the grip, not along it.
-            let d = blade.normalize();
-            let along = (axis - d * axis.dot(d))
-                .try_normalize()
-                .unwrap_or_else(|| d.any_orthogonal_vector());
-            forward = along * 0.94 + d * 0.342;
-            along * 0.342 - d * 0.94
-        } else {
-            -side * goal.palm.cross(forward)
-        };
+        let forward = chest * vec3(side * 0.245, -0.115, -1.).normalize();
+        let lateral = -side * (chest * vec3(-side, -0.2, -0.08)).cross(forward);
         // Transport the desired lateral direction into the forearm cross section.
         // A limit on axial speed and shortest-path unwrapping avoid wrist flips.
         let to_bind = rest.conjugate();
@@ -102,29 +92,24 @@ impl Wrist {
         lower * twist * p.local[w].q
     }
 }
-pub fn attachment(p: &Pose, m: &Model, prop: usize) -> Transform {
-    let grip = p.skin[31].q * bind(m, 31);
-    let wrist = p.joint(m, 31);
-    let (orientation, offset, pivot) = if prop == 1 {
-        // Seat the shell's lower rim on the thenar pad. The axis and the
-        // contact point are constant in hand space, even during lift-off.
-        (
-            Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
-            vec3(0.72, 0.195, 0.335),
-            vec3(0., 0., 2.12),
-        )
-    } else {
-        let blade = vec3(0.342, -0.94, 0.).normalize();
-        let across = Vec3::Z.cross(blade);
-        (
-            Quat::from_mat3(&Mat3::from_cols(across, Vec3::Z, blade)),
-            vec3(0.827, 0., 0.208),
-            vec3(0., 0., 2.31),
-        )
-    };
-    let q = grip * orientation;
-    Transform {
-        q,
-        t: wrist + grip * offset - q * pivot,
+pub fn fingers(local: &mut [super::body::Transform], root: usize, side: f32, curl: f32) {
+    // Pinky through index, with different MCP flexion and abduction.
+    for (offset, amount, spread) in [
+        (12, 1.37, 0.11),
+        (9, 1.14, 0.046),
+        (0, 0.93, -0.018),
+        (6, 0.69, -0.081),
+    ] {
+        for (j, gain) in [0.73, 1.04, 0.63].into_iter().enumerate() {
+            let bend = curl * amount * gain;
+            let splay = if j == 0 { spread * 0.48 } else { 0. };
+            local[root + offset + j].q =
+                Quat::from_rotation_z(side * splay) * Quat::from_rotation_y(side * bend)
+        }
+    }
+    for (j, gain) in [0.44, 0.73, 0.83].into_iter().enumerate() {
+        let thumb = curl * 0.59 * gain;
+        local[root + 3 + j].q =
+            Quat::from_euler(EulerRot::ZXY, -side * 0.04, -thumb * 0.7, side * thumb);
     }
 }

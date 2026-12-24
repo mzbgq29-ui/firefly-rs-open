@@ -1,15 +1,18 @@
 use firefly::{core, renderer};
 mod native;
-use crate::core::{live_app::PRESETS, motion::GESTURES};
+use crate::core::{
+    live_app::PRESETS,
+    motion::{FACES, WINDS},
+};
 use anyhow::{bail, ensure, Context, Result};
 use renderer::QUALITY;
 use std::path::PathBuf;
-const PROPS: [&str; 3] = ["none", "henshin", "weapon"];
+
 struct Options {
     size: (i32, i32),
     out: Option<PathBuf>,
     sequence: Option<PathBuf>,
-    action: bool,
+
     frames: u32,
     fps: u32,
     start: u32,
@@ -17,9 +20,8 @@ struct Options {
     preset: usize,
     azimuth: Option<f32>,
     tier: usize,
-    mood: usize,
-    gesture: usize,
-    prop: usize,
+    face: usize,
+    wind: usize,
     time: f32,
     particles: bool,
     lighting: usize,
@@ -37,7 +39,7 @@ fn main() -> Result<()> {
         size: (864, 1080),
         out: None,
         sequence: None,
-        action: false,
+
         frames: 180,
         fps: 30,
         start: 0,
@@ -45,17 +47,13 @@ fn main() -> Result<()> {
         preset: 0,
         azimuth: None,
         tier: 0,
-        mood: 0,
-        gesture: 0,
-        prop: 0,
+        face: 0,
+        wind: 1,
         time: 0.,
         particles: true,
         lighting: 0,
         smoke: false,
     };
-    let mut explicit_mood = false;
-    let mut explicit_prop = false;
-    let mut gesture = None;
     while let Some(flag) = args.next() {
         let mut value = || {
             args.next()
@@ -63,15 +61,10 @@ fn main() -> Result<()> {
         };
         match flag.as_str() {
             "--inspect" => {
-                for model in native::models()? {
-                    model.dump()
-                }
+                native::model()?.dump();
                 return Ok(());
             }
-            "--render-action" | "--render-turntable" => {
-                opts.action = flag == "--render-action";
-                opts.sequence = Some(value()?.into());
-            }
+            "--render-turntable" => opts.sequence = Some(value()?.into()),
             "--frames" => opts.frames = value()?.parse()?,
             "--fps" => opts.fps = value()?.parse()?,
             "--frame-start" => opts.start = value()?.parse()?,
@@ -84,27 +77,8 @@ fn main() -> Result<()> {
             }
             "--preset" => opts.preset = choice(&PRESETS, &value()?)?,
             "--quality" => opts.tier = choice(&QUALITY, &value()?)?,
-            "--mood" => {
-                let n: usize = value()?.parse()?;
-                ensure!((1..=7).contains(&n), "mood 1..7");
-                opts.mood = n - 1;
-                explicit_mood = true
-            }
-            "--gesture" => {
-                let name = value()?;
-                gesture = Some(choice(
-                    &GESTURES,
-                    if name.eq_ignore_ascii_case("wind") {
-                        "WindSwept"
-                    } else {
-                        &name
-                    },
-                )?)
-            }
-            "--prop" => {
-                opts.prop = choice(&PROPS, &value()?)?;
-                explicit_prop = true
-            }
+            "--expression" => opts.face = choice(&FACES, &value()?)?,
+            "--wind" => opts.wind = choice(&WINDS, &value()?)?,
             "--time" => {
                 opts.time = value()?.parse()?;
                 ensure!((0.0..=600.).contains(&opts.time), "time 0..600")
@@ -124,7 +98,7 @@ fn main() -> Result<()> {
             "--no-particles" => opts.particles = false,
             "--smoke" => opts.smoke = true,
             "--help" | "-h" => {
-                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR | --render-action DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--mood 1..7] [--gesture wind | {GESTURES:?}] [--prop {PROPS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
+                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--expression {FACES:?}] [--wind {WINDS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
                 return Ok(());
             }
             _ => bail!("unknown argument {flag}"),
@@ -142,15 +116,6 @@ fn main() -> Result<()> {
             && end <= opts.frames,
         "invalid fps, frames or half-open range"
     );
-    opts.gesture = gesture.unwrap_or([0, 2, 4][opts.prop]);
-    if let Some(i) = gesture {
-        if !explicit_prop {
-            opts.prop = core::motion::PROPS[i]
-        }
-        if !explicit_mood {
-            opts.mood = core::motion::FEELINGS[i]
-        }
-    }
     native::run(opts)
 }
 #[cfg(test)]
@@ -160,116 +125,87 @@ mod tests {
     fn reject_incomplete() {
         assert!(core::pmx::Model::parse(b"PMX ").is_err())
     }
-    #[test]
-    fn weapon_in_frame_and_pause_keeps_pose() {
-        use crate::core::live_app::{Live, Scene};
-        let scene = Scene::load(native::models().unwrap(), 3, 2, 4).unwrap();
-        let mut live = Live::new(scene, 0);
-        let mut vertices = Vec::new();
-        for _ in 0..12 {
-            let view = live.advance(0.15, 0.8);
-            live.scene.pack(&mut vertices);
-            for v in &vertices {
-                let ndc = view.vp.project_point3(v.p);
-                assert!(ndc.truncate().abs().max_element() < 1., "clipped at {ndc}");
-            }
-        }
-        live.paused = true;
-        live.pose_dirty = false;
-        let t = live.scene.motion.t;
-        live.preset(3);
-        live.advance(0.18, 0.8);
-        assert!(!live.pose_dirty);
-        assert_eq!(t, live.scene.motion.t);
-    }
-    #[test]
-    fn exercise_assets() {
-        let models = native::models().unwrap();
-        assert_eq!(models[0].vertices.len(), 28407);
-        assert_eq!(models[1].bones.len(), 10);
-        let mut s = core::live_app::Scene::load(models, 0, 0, 0).unwrap();
-        let mut packed = vec![];
-        for i in 0..7 {
-            s.motion.mood = i;
-            s.motion.prop = i % 3;
-            s.motion.play(i % 5, true);
-            for _ in 0..90 {
-                s.motion.tick(&s.models[0], glam::vec3(0., -50., 12.))
-            }
-            s.pack(&mut packed);
-            assert!(packed.iter().all(|v| v.p.is_finite()));
-            for (foot, goal) in [(70, 6), (74, 9)] {
-                let m = &s.models[0];
-                let p = &s.motion.pose;
-                assert!(p.joint(m, foot).distance(p.joint(m, goal)) < 0.03)
-            }
-        }
-    }
-}
-
-#[cfg(test)]
-mod interaction_tests {
     use crate::core::{
         interaction::{Hit, Pointers},
         live_app::{Live, Scene},
-        motion::{GESTURES, PROPS},
     };
     use glam::{vec2, vec3};
     fn player() -> Live {
-        Live::new(
-            Scene::load(crate::native::models().unwrap(), 0, 0, 0).unwrap(),
-            0,
-        )
+        Live::new(Scene::load(native::model().unwrap(), 0).unwrap(), 0)
     }
     #[test]
-    fn sidewind_reaches_temple_and_releases() {
+    fn idle_geometry_and_ground_contact() {
         let mut l = player();
-        l.scene.motion.perform(7, true);
-        assert_eq!(GESTURES[7], "WindSwept");
-        let m = &l.scene.models[0];
-        let a = &mut l.scene.motion;
-        let mut travel = 0.;
-        for i in 0..395 {
-            a.tick(m, vec3(0., -57., 13.));
-            assert!(a.wind_travel >= travel);
-            travel = a.wind_travel;
-            if (100..170).contains(&i) {
-                let p = &a.pose;
-                let hand = p.joint(m, 31);
-                let local = p.skin[15].q.conjugate() * (hand - p.skin[15].t);
+        let mut vertices = Vec::new();
+        let mut hand = None;
+        for tick in 0..1200 {
+            l.scene.motion.breeze = tick / 400;
+            let v = l.advance(1. / 60., 0.8);
+            let m = &l.scene.model;
+            let p = &l.scene.motion.pose;
+            for (foot, goal) in [(70, 6), (74, 9)] {
+                assert!(p.joint(m, foot).distance(p.joint(m, goal)) < 0.03);
+            }
+            for w in [31, 49] {
+                let pos = p.joint(m, w);
+                assert!((10.8..12.6).contains(&pos.z) && pos.x.abs() > 2.67);
+                if w == 31 {
+                    assert!(pos.distance(*hand.get_or_insert(pos)) < 0.58);
+                }
+                let q = core::hand::bind(m, w);
+                let (flex, side, _) =
+                    (q.conjugate() * p.local[w].q * q).to_euler(glam::EulerRot::YZX);
                 assert!(
-                    local.x < -1. && local.y < -0.86 && local.z > 17.25,
-                    "{local}"
+                    flex.abs() <= core::hand::FLEX + 1e-5
+                        && side.abs() <= core::hand::DEVIATION + 1e-5
                 );
-                assert!(p.joint(m, 49).z < 12.5);
-                assert!(p.joint(m, 74).distance(p.joint(m, 9)) < 0.055);
+            }
+            if tick % 60 == 0 {
+                l.scene.pack(&mut vertices);
+                assert_eq!(vertices.len(), 28407);
+                assert!(vertices.iter().all(|x| x.p.is_finite()
+                    && v.vp.project_point3(x.p).truncate().abs().max_element() < 1.));
             }
         }
-        assert!((8.0..26.).contains(&travel));
-        assert_eq!(a.goal, 0);
-        assert!(a.pose.joint(m, 31).z < 12.5);
+        l.paused = true;
+        l.pose_dirty = false;
+        let t = l.scene.motion.t;
+        l.preset(3);
+        l.advance(0.18, 0.8);
+        assert_eq!(t, l.scene.motion.t);
+        assert!(!l.pose_dirty);
     }
     #[test]
-    fn whole_repertoire_is_finite() {
-        let mut live = player();
-        let mut vertices = vec![];
-        for (i, &prop) in PROPS.iter().enumerate() {
-            live.scene.motion.perform(i, true);
-            assert_eq!(live.scene.motion.prop, prop);
-            for frame in 0..160 {
-                live.advance(1. / 60., 0.8);
-                if frame % 20 == 0 {
-                    live.scene.pack(&mut vertices);
-                    assert!(
-                        vertices
-                            .iter()
-                            .all(|v| v.p.is_finite() && v.p.length() < 50.),
-                        "{} {frame}",
-                        GESTURES[i]
-                    )
-                }
+    fn native_morphs_and_wind_respond_independently() {
+        let mut l = player();
+        let mut faces = vec![];
+        for i in 0..6 {
+            l.scene.motion.face = i;
+            for _ in 0..60 {
+                l.advance(1. / 60., 0.8);
             }
+            let deltas = &l.scene.motion.pose.delta;
+            assert!(deltas.iter().all(|v| v.is_finite()));
+            assert!(deltas.iter().any(|v| v.length() > 0.001));
+            for other in &faces {
+                assert_ne!(deltas, other);
+            }
+            faces.push(deltas.clone());
         }
+        let mut calm = player();
+        let mut windy = player();
+        calm.scene.motion.breeze = 0;
+        windy.scene.motion.breeze = 2;
+        for _ in 0..180 {
+            calm.advance(1. / 60., 0.8);
+            windy.advance(1. / 60., 0.8);
+        }
+        let a = &calm.scene.motion.pose;
+        let b = &windy.scene.motion.pose;
+        for i in [113, 184, 321, 574] {
+            assert!(a.skin[i].q.angle_between(b.skin[i].q) > 0.0001, "{i}");
+        }
+        assert_eq!(a.skin[31].q, b.skin[31].q);
     }
     #[test]
     fn taps_do_not_steal_drags_or_pinches() {
@@ -314,6 +250,3 @@ mod interaction_tests {
         assert!(drift < 0.001, "max endpoint displacement {drift}");
     }
 }
-
-#[cfg(test)]
-mod health;

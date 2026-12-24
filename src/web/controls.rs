@@ -1,5 +1,5 @@
 use super::{node, Player, Result};
-use crate::core::interaction::{Pointers, LINES};
+use crate::core::{interaction::Pointers, motion::EXPRESSIONS};
 use glam::vec2;
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{prelude::*, JsCast};
@@ -7,28 +7,9 @@ use web_sys::{
     Document, Element, Event, EventTarget, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent,
 };
 
-const ACTIONS: [&str; 14] = [
-    "悠闲待机",
-    "温柔挥手",
-    "轻捧变身器",
-    "优雅转身",
-    "持剑警戒",
-    "变身启动",
-    "旋转一周",
-    "清风拂过",
-    "托腮思索",
-    "双手合心",
-    "格拉默挥斩",
-    "眺望星空",
-    "天台接萤",
-    "清风拂发",
-];
-const MOODS: [&str; 7] = ["平静", "温暖", "欢快", "坚定", "关切", "害羞", "惊讶"];
-const LIGHTS: [&str; 3] = ["星穹展示厅", "黄金时刻", "秘密基地"];
-const FACE: [&str; 6] = ["温柔", "笑眼", "害羞", "坚定", "惊讶", "放松"];
+const LIGHTS: [&str; 3] = ["星穹展示厅", "匹诺康尼黄金时刻", "秘密基地萤火夜"];
 const CAM: [&str; 4] = ["全身", "半身", "面部", "背面"];
-const PROP: [&str; 3] = ["无", "变身器", "武器"];
-const QUALITY: [&str; 5] = ["自动", "极致", "高", "中", "低"];
+const QUALITY: [&str; 5] = ["自动", "Ultra", "High", "Medium", "Low"];
 const WIND: [&str; 3] = ["静谧", "柔风", "夜风"];
 fn group(id: &str, title: &str, labels: &[&str]) -> String {
     let mut out = format!(r#"<section><h3>{title}</h3><div class="grid {id}">"#);
@@ -44,24 +25,21 @@ pub(super) struct Controls {
     pub tier: usize,
     tab: usize,
     preset: usize,
-    expression: usize,
+
     folded: bool,
     hidden: bool,
     pointers: Pointers,
     active: Vec<Element>,
-    last_action: usize,
+
     photo: bool,
 }
 impl Controls {
     pub fn new(document: &Document, folded: bool) -> Result<Self> {
         let hud = node(document, "interface")?;
         let markup = include_str!("panel.html")
-            .replace("@CAM", &group("cam", "镜头", &CAM))
-            .replace("@ACT", &group("act", "动作", &ACTIONS))
-            .replace("@PROP", &group("prop", "道具", &PROP))
-            .replace("@LIGHT", &group("light", "舞台", &LIGHTS))
-            .replace("@MOOD", &group("mood", "情绪", &MOODS))
-            .replace("@FACE", &group("face", "表情", &FACE))
+            .replace("@CAM", &group("cam", "取景", &CAM))
+            .replace("@LIGHT", &group("light", "灯光", &LIGHTS))
+            .replace("@FACE", &group("face", "神情", &EXPRESSIONS))
             .replace("@WIND", &group("wind", "微风", &WIND))
             .replace("@QUALITY", &group("quality", "画质", &QUALITY));
         hud.set_inner_html(&markup);
@@ -69,12 +47,12 @@ impl Controls {
             tier: 0,
             tab: 0,
             preset: 0,
-            expression: 0,
+
             folded,
             hidden: false,
             pointers: Pointers::default(),
             active: vec![],
-            last_action: 0,
+
             photo: false,
         })
     }
@@ -87,27 +65,22 @@ impl Player {
         for item in c.active.drain(..) {
             item.remove_attribute("aria-pressed")?
         }
-        c.last_action = a.goal;
+
         for (key, i) in [
             ("tab", c.tab),
             ("cam", c.preset),
-            ("act", a.goal),
-            ("prop", a.prop),
             ("light", self.live.scene.lighting),
-            ("mood", a.mood),
-            ("face", c.expression),
+            ("face", a.face),
             ("quality", c.tier),
             ("wind", a.breeze),
         ] {
-            if i == usize::MAX {
-                continue;
-            }
             let el = node(d, &format!("{key}{i}"))?;
             el.set_attribute("aria-pressed", "true")?;
             c.active.push(el)
         }
         for (id, on) in [
             ("look", a.eyes.look),
+            ("auto", a.eyes.auto),
             ("motes", self.live.particles),
             ("pause", self.live.paused),
             ("vowel", a.eyes.vowel != 0),
@@ -135,21 +108,13 @@ impl Player {
         node(d, "interface")?.set_attribute("data-hidden", if c.hidden { "yes" } else { "no" })?;
         node(d, "status")?.set_text_content(Some(&format!(
             "{}  /  {}",
-            LIGHTS[self.live.scene.lighting], ACTIONS[a.goal]
+            LIGHTS[self.live.scene.lighting], EXPRESSIONS[a.face]
         )));
         node(d, "gpu")?.set_text_content(Some(&self.renderer.profile()));
         self.canvas
-            .set_attribute("data-action", &a.goal.to_string())?;
+            .set_attribute("data-face", &a.face.to_string())?;
         self.canvas
             .set_attribute("data-gpu", &self.renderer.profile())?;
-        Ok(())
-    }
-    fn say(&self, text: &str) -> Result<()> {
-        let e = node(&self.document, "line")?;
-        e.set_class_name("");
-        e.set_text_content(Some(text));
-        let _ = e.client_width();
-        e.set_class_name("speaking");
         Ok(())
     }
     fn command(&mut self, cmd: &str) -> Result<()> {
@@ -158,30 +123,12 @@ impl Player {
         let l = &mut self.live;
         let a = &mut l.scene.motion;
         let c = &mut self.controls;
-        let mut line = None;
+
         match key {
             "tab" if i < 3 => c.tab = i,
-            "act" if i < ACTIONS.len() => {
-                a.perform(i, true);
+            "face" if i < EXPRESSIONS.len() => {
+                a.face = i;
                 l.paused = false;
-                c.expression = usize::MAX;
-                line = Some(LINES[i])
-            }
-            "mood" if i < 7 => {
-                a.mood = i;
-                a.eyes.face = 0;
-                c.expression = usize::MAX;
-                l.paused = false
-            }
-            "face" if i < 6 => {
-                a.expression(i);
-                c.expression = i;
-                l.paused = false
-            }
-            "prop" if i < 3 => {
-                a.prop = i;
-                a.play(a.rest(), true);
-                l.paused = false
             }
             "wind" if i < 3 => {
                 a.breeze = i;
@@ -196,6 +143,7 @@ impl Player {
                 unsafe { self.renderer.resize(self.size, i).map_err(super::message)? }
                 c.tier = i;
             }
+            "auto" => a.eyes.auto = !a.eyes.auto,
             "look" => a.eyes.look = !a.eyes.look,
             "motes" => l.particles = !l.particles,
             "vowel" => {
@@ -203,8 +151,6 @@ impl Player {
                 l.paused = false
             }
             "blink" => {
-                a.eyes.face = 0;
-                c.expression = usize::MAX;
                 a.eyes.manual = a.t;
                 l.paused = false
             }
@@ -224,15 +170,9 @@ impl Player {
             }
             _ => return Ok(()),
         }
-        if let Some(text) = line {
-            self.say(text)?
-        }
         self.sync()
     }
     pub(super) fn after_frame(&mut self) -> Result<()> {
-        if self.controls.last_action != self.live.scene.motion.goal {
-            self.sync()?
-        }
         if self.controls.photo {
             self.controls.photo = false;
             // Capture in the same RAF callback, before WebGL discards its drawing buffer.
@@ -265,9 +205,9 @@ impl Player {
             }
             "pointermove" => p.moved(&mut self.live, id, pos, size),
             "pointerup" => {
-                if let Some(line) = p.up(&mut self.live, id, pos, e.time_stamp(), size) {
-                    self.controls.expression = usize::MAX;
-                    self.say(line)?;
+                if p.up(&mut self.live, id, pos, e.time_stamp(), size)
+                    .is_some()
+                {
                     self.sync()?;
                 }
             }
@@ -283,21 +223,19 @@ impl Player {
         let cmd = match k.code().as_str() {
             "KeyC" => format!("light{}", (self.live.scene.lighting + 1) % 3),
             "KeyV" => format!("wind{}", (a.breeze + 1) % 3),
-            "KeyW" => format!("prop{}", (a.prop + 1) % 3),
-            "ArrowRight" => format!("act{}", (a.goal + 1) % ACTIONS.len()),
-            "ArrowLeft" => format!("act{}", (a.goal + ACTIONS.len() - 1) % ACTIONS.len()),
             "KeyR" | "Home" => "reset".into(),
             "KeyS" => "photo".into(),
             "KeyB" => "blink".into(),
             "KeyL" => "look".into(),
+            "KeyA" => "auto".into(),
             "KeyM" => "vowel".into(),
             "KeyE" => "motes".into(),
             "KeyZ" => "hide".into(),
             "Space" | "KeyP" => "pause".into(),
-            code if code.starts_with("Digit") => format!(
-                "mood{}",
-                code[5..].parse::<usize>().unwrap_or(0).saturating_sub(1)
-            ),
+            code if code.starts_with("Digit") => match code[5..].parse::<usize>() {
+                Ok(i @ 1..=6) => format!("face{}", i - 1),
+                _ => return Ok(()),
+            },
             code if code.starts_with('F') => match code[1..].parse::<usize>() {
                 Ok(i @ 1..=4) => format!("cam{}", i - 1),
                 Ok(i @ 5..=8) => format!("quality{}", i - 4),

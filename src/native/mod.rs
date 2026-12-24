@@ -1,8 +1,8 @@
 use crate::{
     core::{
-        interaction::{Pointers, LINES},
+        interaction::Pointers,
         live_app::{Live, Scene},
-        motion::{GESTURES, MOODS},
+        motion::EXPRESSIONS,
         pmx::Model,
     },
     renderer::draw_gl::Renderer,
@@ -38,17 +38,10 @@ pub fn asset(name: &str) -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("assets"))
         .join(name)
 }
-pub fn models() -> Result<Vec<Model>> {
-    ["流萤3.0.pmx", "萨姆变身器.pmx", "武器.pmx"]
-        .into_iter()
-        .map(|name| {
-            let path = asset(name);
-            Model::parse(
-                &std::fs::read(&path).with_context(|| format!("missing {}", path.display()))?,
-            )
-            .context(name)
-        })
-        .collect()
+pub fn model() -> Result<Model> {
+    let path = asset("流萤3.0.pmx");
+    Model::parse(&std::fs::read(&path).with_context(|| format!("missing {}", path.display()))?)
+        .context("流萤3.0.pmx")
 }
 struct Host {
     renderer: Renderer,
@@ -62,10 +55,6 @@ struct Host {
     cursor: Option<(f32, f32)>,
     pointers: Pointers,
     origin: Instant,
-    caption: Option<Instant>,
-    expression: usize,
-    shift: bool,
-    selection: usize,
     save: bool,
     frames: u32,
 }
@@ -114,12 +103,13 @@ impl Host {
         } else {
             (dim.width as i32, dim.height as i32)
         };
-        let scene = Scene::load(models()?, o.mood, o.prop, o.gesture)?;
+        let scene = Scene::load(model()?, o.face)?;
         let mut live = Live::new(scene, o.preset);
         if let Some(degrees) = o.azimuth {
             live.target.yaw = -degrees.to_radians()
         }
         live.particles = o.particles;
+        live.scene.motion.breeze = o.wind;
         live.scene.lighting = o.lighting;
         let renderer = unsafe {
             Renderer::new(g, &live.scene, size, o.tier, |name| {
@@ -145,37 +135,25 @@ impl Host {
             cursor: None,
             pointers: Pointers::default(),
             origin: Instant::now(),
-            caption: None,
-            expression: 0,
-            shift: false,
-            selection: o.gesture,
             save: false,
             frames: 0,
         };
         if let Some(dir) = &o.sequence {
             std::fs::create_dir_all(dir)?;
             // Reproduce the same fixed-step history for every shard, without drawing skipped frames.
-            let mut tick = if o.action { 1 } else { -180_i64 };
+            let mut tick = -180_i64;
             for i in 0..o.end.unwrap_or(o.frames) {
                 let last = i64::from(i) * 60 / i64::from(o.fps);
                 while tick <= last {
-                    if o.action {
-                        host.live.advance(1. / 60., aspect);
-                    } else {
-                        let phase = (tick as f64 * f64::from(o.fps) / (60. * f64::from(o.frames)))
-                            .rem_euclid(1.) as f32;
-                        host.live.cycle_tick(phase, aspect);
-                    }
+                    let phase = (tick as f64 * f64::from(o.fps) / (60. * f64::from(o.frames)))
+                        .rem_euclid(1.) as f32;
+                    host.live.cycle_tick(phase, aspect);
                     tick += 1;
                 }
                 if i < o.start {
                     continue;
                 }
-                let view = if o.action {
-                    host.live.advance(0., aspect)
-                } else {
-                    host.live.cycle_view(i as f32 / o.frames as f32, aspect)
-                };
+                let view = host.live.cycle_view(i as f32 / o.frames as f32, aspect);
                 unsafe {
                     host.renderer.frame(
                         &host.live.scene,
@@ -196,10 +174,6 @@ impl Host {
     }
     fn draw(&mut self, present: bool) -> Result<()> {
         let now = Instant::now();
-        if self.caption.is_some_and(|until| now >= until) {
-            self.caption = None;
-            self.window.set_title("Firefly");
-        }
         let dt = if present {
             (now - self.clock).as_secs_f32().min(0.2)
         } else {
@@ -243,15 +217,12 @@ impl Host {
             unsafe { self.renderer.resize(self.size, self.quality)? }
             return Ok(());
         }
-        if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6, Digit7]
+        if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6]
             .iter()
             .position(|&x| x == k)
         {
-            a.mood = i;
-            a.eyes.face = 0;
-            if a.prop == 0 {
-                a.play([0, 2, 1, 4, 2, 2, 3][i], false)
-            }
+            a.face = i;
+            l.paused = false;
         }
         match k {
             KeyR | Home | Digit0 => {
@@ -265,48 +236,30 @@ impl Host {
             KeyE => l.particles = !l.particles,
             KeyS => self.save = true,
             Space | KeyP => l.paused = !l.paused,
-            KeyW => {
-                a.prop = (a.prop + 1) % 3;
-                a.play(a.rest(), true);
-                l.pose_dirty = true
-            }
-            ArrowLeft => self.selection = (self.selection + GESTURES.len() - 1) % GESTURES.len(),
-            ArrowRight => self.selection = (self.selection + 1) % GESTURES.len(),
-            KeyG | Enter | NumpadEnter => {
-                a.perform(self.selection, self.shift);
+            KeyV => {
+                a.breeze = (a.breeze + 1) % 3;
                 l.paused = false;
-                self.say(LINES[self.selection]);
-                return Ok(());
             }
-            KeyV => a.breeze = (a.breeze + 1) % 3,
-            KeyY => {
-                a.expression(self.expression);
-                self.expression = (self.expression + 1) % 6
-            }
-            KeyZ => self.window.set_decorations(!self.window.is_decorated()),
-            KeyI | KeyU | KeyX => a.play(a.rest(), true),
-            KeyH => a.hand = !a.hand,
-            KeyJ => a.forearm = !a.forearm,
             KeyL => a.eyes.look = !a.eyes.look,
             KeyA => a.eyes.auto = !a.eyes.auto,
-            KeyB => a.eyes.manual = a.t,
-            KeyK => a.eyes.squeeze = !a.eyes.squeeze,
-            KeyO => a.eyes.micro = !a.eyes.micro,
-            KeyF => a.eyes.face = (a.eyes.face + 1) % 15,
-            KeyM => a.eyes.vowel = (a.eyes.vowel + 1) % 6,
+            KeyB => {
+                a.eyes.manual = a.t;
+                l.paused = false;
+            }
+            KeyM => {
+                a.eyes.vowel = (a.eyes.vowel + 1) % 6;
+                l.paused = false;
+            }
+            KeyZ => self.window.set_decorations(!self.window.is_decorated()),
             _ => (),
         }
         self.window.set_title(&format!(
             "Firefly  |  {}  ·  {}  |  {}",
-            MOODS[a.mood],
-            GESTURES[self.selection],
+            EXPRESSIONS[a.face],
+            ["静谧", "柔风", "夜风"][a.breeze],
             if l.paused { "Paused" } else { "Live" }
         ));
         Ok(())
-    }
-    fn say(&mut self, line: &str) {
-        self.window.set_title(&format!("流萤 · {line}"));
-        self.caption = Some(Instant::now() + Duration::from_secs(3));
     }
     fn event(&mut self, e: WindowEvent) -> Result<()> {
         let dims = glam::vec2(self.size.0 as f32, self.size.1 as f32);
@@ -321,7 +274,7 @@ impl Host {
                 }
             }
             WindowEvent::RedrawRequested => self.draw(true)?,
-            WindowEvent::ModifiersChanged(m) => self.shift = m.state().shift_key(),
+
             WindowEvent::KeyboardInput { event, .. }
                 if !event.repeat && event.state == ElementState::Pressed =>
             {
@@ -334,8 +287,8 @@ impl Host {
                     let at = glam::vec2(x, y);
                     if state == ElementState::Pressed {
                         self.pointers.down(-1, at, ms, button != MouseButton::Left)
-                    } else if let Some(line) = self.pointers.up(&mut self.live, -1, at, ms, dims) {
-                        self.say(line)
+                    } else {
+                        self.pointers.up(&mut self.live, -1, at, ms, dims);
                     }
                 }
             }
@@ -356,9 +309,7 @@ impl Host {
                     Started => self.pointers.down(id, at, ms, false),
                     Moved => self.pointers.moved(&mut self.live, id, at, dims),
                     Ended => {
-                        if let Some(line) = self.pointers.up(&mut self.live, id, at, ms, dims) {
-                            self.say(line)
-                        }
+                        self.pointers.up(&mut self.live, id, at, ms, dims);
                     }
                     Cancelled => self.pointers.cancel(id),
                 }

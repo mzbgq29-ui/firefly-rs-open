@@ -11,10 +11,6 @@ pub struct Wind {
     pub strength: f32,
     pub gust: f32,
     pub direction: f32,
-    pub spread: f32,
-    pub charge: f32,
-    pub lateral: f32,
-    pub press: f32,
 }
 pub struct Springs {
     strands: Vec<Strand>,
@@ -108,39 +104,27 @@ impl Springs {
                     Quat::from_rotation_x(curve[link]) * Quat::from_rotation_y(side * draw[link]);
                 goal *= 0.55;
             }
-            if b.name.starts_with("qz_0_") {
-                let radial = vec2(b.p.y, -b.p.x).normalize_or_zero();
-                goal += radial * (field.spread * 0.28 + gust * 0.17);
-            } else if b.name.starts_with("hf") || b.name.contains("jd") || b.name.starts_with("wt")
-            {
-                goal += vec2(
-                    0.019 * field.charge + 0.009 * field.spread,
-                    -side * 0.017 * field.spread,
-                );
-            }
-            // Positive X crosswind, from the raised-hand side. The shoulder
-            // streamers catch more air than the inner locks. Keep pleats under
-            // the left palm down while the free edges rotate around their roots.
-            let air = field.lateral;
-            let flutter = 1. + 0.115 * (t * 7.52 + s.phase).sin();
+            // Soft lateral waves travel down the longer strands.
+            let air = field.strength * (0.045 + 0.032 * cycle.map_or(0.96 * t, |a| a).sin())
+                + gust * 0.16;
+            let flutter = 1. + 0.115 * (cycle.map_or(t * 7.52, |a| 7. * a) + s.phase).sin();
             let push = air * flutter;
             let name = &b.name;
             if name.starts_with("hf") {
-                goal += vec2(0.025, -0.066) * push;
+                goal += vec2(0.025, -0.066) * push
             } else if name.contains("jd") || name.starts_with("Coat") {
-                goal += vec2(0.022, -0.052) * push;
+                goal += vec2(0.022, -0.052) * push
             } else if name.starts_with("Butterfly") {
-                goal += vec2(0.082, -0.24) * air * (1. + 0.32 * (11. * t + s.phase).sin());
+                goal += vec2(0.082, -0.24) * push
             } else if name.starts_with("Hair") {
-                goal += vec2(0.02, -0.093) * push;
+                goal += vec2(0.02, -0.093) * push
             } else if name.contains("hb") || name.contains("xd") || name.contains("sdb") {
-                goal += vec2(0.032, -0.092) * push;
+                goal += vec2(0.032, -0.092) * push
             } else if name.starts_with("wt") {
-                goal += vec2(0.009, -0.012) * push;
+                goal += vec2(0.009, -0.012) * push
             } else if name.starts_with("qz_0_") {
                 let radial = vec2(b.p.y + 0.32, -b.p.x).normalize_or_zero();
-                let pin = (b.p.x / 1.38).clamp(0., 1.) * field.press;
-                goal += (radial * 0.163 + vec2(0.048, -0.125)) * push * (1. - 0.83 * pin);
+                goal += radial * (0.13 * push + 0.10 * gust) + vec2(0.048, -0.102) * push;
             }
             // Roots respond first. Long ends trail the same gesture with more inertia.
             let trail = ((17. - b.p.z) / 8.).clamp(0., 1.);

@@ -157,17 +157,14 @@ async fn launch(window: Window, document: Document) -> Result<()> {
         .ok_or_else(|| message("此浏览器不支持 WebGL 2"))?
         .dyn_into::<WebGl2RenderingContext>()?;
     let gl = glow::Context::from_webgl2_context(web.clone());
-    let mut models = Vec::new();
+    let mut model = None;
     let mut png = HashMap::new();
     let assets = [
         "流萤3.0.pmx",
-        "萨姆变身器.pmx",
-        "武器.pmx",
         "脸.png",
         "头发.png",
         "衣服.png",
         "表情.png",
-        "武器.png",
         "toon2.png",
         "toon3.png",
         "mc1.png",
@@ -177,8 +174,8 @@ async fn launch(window: Window, document: Document) -> Result<()> {
     let requests = assets.map(|name| window.fetch_with_str(&format!("./assets/{name}")));
     for (i, (name, request)) in assets.iter().zip(requests).enumerate() {
         let data = read_response(request, name).await?;
-        if i < 3 {
-            models.push(Model::parse(&data).map_err(message)?)
+        if i == 0 {
+            model = Some(Model::parse(&data).map_err(message)?)
         } else {
             png.insert(*name, data);
         }
@@ -186,7 +183,7 @@ async fn launch(window: Window, document: Document) -> Result<()> {
         node(&document, "meter")?.set_attribute("style", &format!("width:{progress}%"))?;
         node(&document, "progress")?.set_text_content(Some(&format!("{progress:02}%  ·  {name}")));
     }
-    let scene = Scene::load(models, 1, 0, 0).map_err(message)?;
+    let scene = Scene::load(model.ok_or_else(|| message("缺少流萤模型"))?, 0).map_err(message)?;
     let mut live = Live::new(scene, 0);
     live.advance(1. / 60., size.0 as f32 / size.1 as f32);
     let renderer = unsafe {

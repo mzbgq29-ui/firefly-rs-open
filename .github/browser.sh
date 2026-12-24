@@ -61,40 +61,48 @@ profile=$(curl -fsS "$base/element/$canvas/attribute/data-gpu"|jq -r .value)
 echo "WebGL profile $profile"
 [[ "$profile" == *"Bloom 5"* ]]
 logs
+click '#pause'
+locate '#pause[aria-pressed="true"]' >/dev/null
+click '#pause'
 click '#tab2'
 click '#light1'
+click '#wind0'
 click '#wind2'
-click '#light0'
+click '#light2'
+click '#motes'
+click '#motes'
 click '#quality2'
 profile=$(curl -fsS "$base/element/$canvas/attribute/data-gpu"|jq -r .value)
 echo "Multisample WebGL profile $profile"
 [[ "$profile" == *"Bloom 5"* && "$profile" != *" 0×"* ]]
-settle
+shot web_stage.png
+click '#wind1'
+click '#light0'
 click '#tab0'
-click '#act7'
-locate '#stage[data-action="7"]' >/dev/null
-shot web_wind.png
-click '#act5'
-locate '#stage[data-action="5"]' >/dev/null
-sleep 1
-click '#act1'
-locate '#stage[data-action="1"]' >/dev/null
 click '#cam1'
-sleep 2
-shot web_wave.png
-click '#act0'
+shot web_waist.png
 click '#cam3'
-sleep 4
+settle
 shot web_back.png
-click '#cam0'
-sleep 3
+click '#reset'
+settle
 click '#photo'
 locate '#stage[data-photo="saved"]' >/dev/null
 shot web_preview.png
-click '#tab1'
-click '#face0'
 click '#cam2'
-sleep 3
+click '#tab1'
+for i in 1 2 3 4 5 0;do
+  click "#face$i"
+  locate "#stage[data-face='$i']" >/dev/null
+done
+click '#look'
+click '#look'
+click '#auto'
+click '#auto'
+for i in {1..6}; do click '#vowel'; done
+locate '#vowel[aria-pressed="false"]' >/dev/null
+click '#blink'
+settle
 shot web_face.png
 # Check the published attribution and the clean photo view independently.
 badge=$(locate '#rights')

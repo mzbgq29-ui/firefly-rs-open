@@ -9,26 +9,22 @@ shot() {
   "$bin" --render-still "renders/$name.png" --quality ultra --size 1280x1600 "$@"
   test -s "renders/$name.png"
 }
-shot full_front --preset full --mood 1 --time 1.1
-shot waist_up --preset waist --mood 2 --gesture wave --time 1.4
-shot face_closeup --preset face --mood 2 --time 0.85
-shot back_view --preset back --mood 1 --time 1.1
-shot pose_prop --preset waist --prop henshin --mood 6 --time 1.18
-shot weapon --preset full --prop weapon --mood 4 --time 1.2
-shot front_right --preset full --azimuth 45 --time 1.1
-shot right_side --preset full --azimuth 90 --time 1.1
-shot back_right --preset full --azimuth 135 --time 1.1
-shot back_left --preset full --azimuth 225 --time 1.1
-shot left_side --preset full --azimuth 270 --time 1.1
-shot front_left --preset full --azimuth 315 --time 1.1
-shot side_face_34 --preset face --azimuth 315 --time 1.1 --mood 2
+shot full_front --preset full --time 1.1
+shot waist_up --preset waist --time 1.4
+shot face_closeup --preset face --time 0.85
+shot back_view --preset back --time 1.1
+shot side_face_34 --preset face --azimuth 315 --time 1.1
 shot right_profile --preset face --azimuth 78 --time 1.1
 shot left_profile --preset face --azimuth 270 --time 1.1
-shot hair_profile --preset waist --azimuth 235 --time 1.1
-"$bin" --render-still renders/studio_1080.png --preset full --time 1.1 --quality ultra --size 1920x1080
-# Crosswind contact, profile clearance, flaring locks, and return to camera.
-shot wind_peak --gesture wind --preset full --azimuth 352 --time 1.52
-shot wind_temple --gesture wind --preset waist --azimuth 352 --time 2.17
-shot wind_profile --gesture wind --preset waist --azimuth 64 --time 2.54
-shot wind_back --gesture wind --preset waist --azimuth 197 --time 2.27
-shot wind_smile --gesture wind --preset waist --azimuth 352 --time 4.66
+shot hair_profile --preset waist --azimuth 235 --time 1.1 --wind night
+shot golden --preset waist --lighting golden --time 2.4 --wind still
+shot fireflies --preset waist --lighting night --wind night --time 1.5
+for face in smile shy firm surprised relaxed; do
+  shot "face_$face" --preset face --expression "$face" --time 1.1
+done
+for angle in 0 45 90 135 180 225 270 315; do
+  printf -v name 'renders/menu_%03d_1080p.png' "$angle"
+  "$bin" --render-still "$name" --preset full --azimuth "$angle" --time 1.1 --quality ultra --size 1920x1080
+  test -s "$name"
+done
+test "$(find renders -name '*.png' | wc -l)" -eq 23

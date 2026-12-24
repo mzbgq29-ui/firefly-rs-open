@@ -5,7 +5,7 @@ uniform float focal,horizonY;
 uniform mat4 view,invHead,hairVP;
 uniform vec3 eye;
 uniform vec4 tint,ink;
-uniform float width,pulse;
+uniform float width;
 uniform int kind,mode,overlay,environment;
 out vec4 frag;
 float sat(float x){return clamp(x,0.,1.);}
@@ -209,7 +209,7 @@ vec3 cloth(vec3 a,vec3 n,vec3 v,float x,float vis){
     if(kind==11)c*=vec3(.89,.806,.738);
     if(kind==13)c*=vec3(1.012,1.,.982);
     // Additive reflections are restricted to the PMX hardware groups and narrow gold trim.
-    bool hardware=kind==6||kind==14||kind==16;
+    bool hardware=kind==6||kind==16;
     float trim=(kind==10||kind==12||kind==15)?gold*smoothstep(.16,.32,Y)*(1.-smoothstep(.56,.74,Y)):0.;
     float metal=hardware?1.:trim;
     if(mode!=0&&metal>.015){
@@ -221,16 +221,16 @@ vec3 cloth(vec3 a,vec3 n,vec3 v,float x,float vis){
        c+=metal*vec3(.627,.46,.238)*smoothstep(.966,.98,nh)*vis;
        c=min(c,vec3(1.12));
     }
-    // Restrict HDR energy to bright inlays, the weapon core and the rear ornament.
+    // Restrict HDR energy to bright inlays and the rear ornament.
     if(kind==13){
        float gem=gold*smoothstep(.79,.889,a.g)*smoothstep(11.1,11.65,P.z);
        c+=vec3(.69,.418,.065)*gem;
        if(P.y>0.&&P.z>10.8)c+=vec3(.91,.56,.15)*smoothstep(.24,.54,a.r-a.b)*smoothstep(.35,.67,a.g);
     }
     if(kind==16)c+=vec3(.765,.457,.069)*gold*smoothstep(.18,.4,a.g);
-    if(kind==14||kind==6){
+    if(kind==6){
        float core=aqua*smoothstep(.3,.69,a.g);
-       c+=vec3(.088,.873,.709)*core*(1.+(kind==14?pulse*2.35:0.));
+       c+=vec3(.088,.873,.709)*core;
     }
     return c;
 }
@@ -266,7 +266,7 @@ void main(){
    c=max(c,a.rgb*vec3(.41,.44,.58)*bounce);
 
  }
- bool emitter=kind==6||kind==13||kind==14||kind==16;
+ bool emitter=kind==6||kind==13||kind==16;
  vec3 result=grade(c);
  frag=vec4(emitter?result:min(result,vec3(1.)),a.a);
 }

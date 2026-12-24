@@ -1,5 +1,5 @@
 use super::{
-    body::{Pose, Transform},
+    body::Transform,
     geom::{Mesh, Packed},
     motion::Motion,
     pmx::Model,
@@ -14,46 +14,32 @@ pub struct View {
     pub vp: Mat4,
 }
 pub struct Scene {
-    pub models: Vec<Model>,
+    pub model: Model,
     pub motion: Motion,
     pub lighting: usize,
-    meshes: Vec<Mesh>,
-    props: Vec<Pose>,
+    mesh: Mesh,
 }
 impl Scene {
-    pub fn load(models: Vec<Model>, mood: usize, prop: usize, gesture: usize) -> Result<Self> {
-        let motion = Motion::new(&models[0], mood, prop, gesture)?;
-        let meshes = models.iter().map(Mesh::prepare).collect();
-        let mut props = Vec::new();
-        for model in &models[1..] {
-            let mut p = Pose::new(model)?;
-            p.morph(model, 0, 0.27);
-            p.fk(model);
-            props.push(p)
-        }
+    pub fn load(model: Model, face: usize) -> Result<Self> {
+        let motion = Motion::new(&model, face)?;
+        let mesh = Mesh::prepare(&model);
         Ok(Self {
-            models,
+            model,
             motion,
             lighting: 0,
-            meshes,
-            props,
+            mesh,
         })
     }
     pub fn pack(&self, out: &mut Vec<Packed>) {
         out.clear();
-        let m = &self.models[0];
-        let a = &self.motion;
-        let contacts = Contacts::new(m, &a.pose, a.hand, a.forearm);
-        self.meshes[0].pack(m, &a.pose, Transform::default(), Some(&contacts), out);
-        if a.prop != 0 {
-            self.meshes[a.prop].pack(
-                &self.models[a.prop],
-                &self.props[a.prop - 1],
-                a.attachment(m),
-                None,
-                out,
-            )
-        }
+        let contacts = Contacts::new(&self.model, &self.motion.pose, true, true);
+        self.mesh.pack(
+            &self.model,
+            &self.motion.pose,
+            Transform::default(),
+            Some(&contacts),
+            out,
+        );
     }
 }
 pub const PRESETS: [&str; 4] = ["full", "waist", "face", "back"];
@@ -134,18 +120,11 @@ impl Live {
     pub fn cycle_tick(&mut self, phase: f32, aspect: f32) {
         let eye = self.cycle_view(phase, aspect).eye;
         self.scene.motion.phase = Some(phase * std::f32::consts::TAU);
-        self.scene.motion.tick(&self.scene.models[0], eye);
+        self.scene.motion.tick(&self.scene.model, eye);
     }
     pub fn advance(&mut self, dt: f32, aspect: f32) -> View {
         let a = 1. - (-dt * 12.).exp();
-        // Keep the sword tip in the full-body framing without changing portrait presets.
-        let mut desired = self.target;
-        if self.scene.motion.prop == 2 {
-            let full = ((desired.span - 14.) / 8.).clamp(0., 1.);
-            let cutting = self.scene.motion.goal == 10;
-            desired.span += full * if cutting { 15.75 } else { 4.15 };
-            desired.center += vec3(if cutting { 0. } else { -1.65 }, 0., 0.74) * full;
-        }
+        let desired = self.target;
         let o = &mut self.orbit;
         if self.scene.motion.t == 0. {
             *o = desired;
@@ -154,7 +133,7 @@ impl Live {
         o.span += (desired.span - o.span) * a;
         o.yaw += (self.target.yaw - o.yaw) * a;
         o.pitch += (self.target.pitch - o.pitch) * a;
-        let m = &self.scene.models[0];
+        let m = &self.scene.model;
         let motion = &mut self.scene.motion;
         if !self.paused {
             self.acc += dt;
@@ -178,7 +157,7 @@ impl Live {
     pub fn hit(&self, point: Vec2, size: Vec2) -> Option<super::interaction::Hit> {
         use super::interaction::Hit;
         let camera = self.orbit.view(size.x / size.y, self.offset);
-        let model = &self.scene.models[0];
+        let model = &self.scene.model;
         let pose = &self.scene.motion.pose;
         let test = |world: Vec3, radius: f32| {
             let clip = camera.vp * world.extend(1.);
@@ -187,7 +166,7 @@ impl Live {
             }
             let center =
                 (clip.truncate().truncate() / clip.w * vec2(0.5, -0.5) + Vec2::splat(0.5)) * size;
-            point.distance(center) < radius * size.y / (2. * 0.2_f32.tan() * clip.w)
+            point.distance(center) < radius * size.y / (clip.w / camera.focal)
         };
         let head = pose.skin[15];
         if test(head.point(vec3(0., -0.44, 19.87)), 1.02) {

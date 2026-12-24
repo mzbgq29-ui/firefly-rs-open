@@ -1,9 +1,9 @@
-name: Studio captures and action films
+name: Studio captures and turntable
 on:
   workflow_dispatch:
     inputs:
       stills_only:
-        description: Render stills and gesture contact frames only
+        description: Only render the idle portraits and stage views
         type: boolean
         default: false
 permissions:
@@ -40,13 +40,13 @@ jobs:
           if [[ "${{ inputs.stills_only }}" == false ]] && ! command -v ffmpeg; then
             sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 install -y --no-install-recommends ffmpeg
           fi
-      - name: Render 22 views including a 1920x1080 stage
+      - name: Render the idle gallery and eight 1080p angles
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir renders
+          mkdir -p renders
           xvfb-run -a -s "-screen 0 1280x1600x24" bash .github/capture.sh
           (cd renders && zip -q ../firefly-renders.zip *.png)
           bash .github/publish-studio.sh firefly-renders.zip
@@ -84,7 +84,8 @@ jobs:
           tar xzf cli.tar.gz
           mkdir site
           "$archive/wasm-bindgen" --target web --no-typescript --out-dir site target/wasm32-unknown-unknown/release/firefly.wasm
-          cp -r web/* assets NOTICE LICENSE README.md site/
+          cp web/index.html web/stage.css NOTICE LICENSE site/
+          cp -r assets site/
       - name: Chromium WebGL2 and interaction checks
         run: |
           sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 update -qq
@@ -93,42 +94,9 @@ jobs:
       - name: Publish five verified browser captures
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/publish-studio.sh web_preview.png web_wave.png web_face.png web_back.png web_wind.png
-  performance:
-    if: github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v6
-        with:
-          persist-credentials: false
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          shared-key: studio-perform
-      - run: |
-          cargo build --locked --release
-          cp target/release/firefly .
-          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 update -qq
-          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libegl1 libglx-mesa0 libx11-6 libxkbcommon-x11-0
-          if [[ "${{ inputs.stills_only }}" == false ]] && ! command -v ffmpeg; then
-            sudo apt-get install -y --no-install-recommends ffmpeg
-          fi
-      - name: Capture fourteen fixed-camera gestures
-        env:
-          PREVIEW: ${{ inputs.stills_only }}
-        run: xvfb-run -a -s "-screen 0 960x1200x24" bash .github/perform.sh
-      - name: Upload choreography review
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          files=(firefly-action-frames.zip)
-          if [[ "${{ inputs.stills_only }}" == false ]]; then files+=(firefly_pv_actions.mp4); fi
-          bash .github/publish-studio.sh "${files[@]}"
+        run: bash .github/publish-studio.sh web_preview.png web_waist.png web_face.png web_back.png web_stage.png
   audit:
-    needs: [angles, browser, performance]
+    needs: [angles, browser]
     if: always() && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -140,11 +108,10 @@ jobs:
         run: |
           set -euo pipefail
           test "${{ needs.angles.result }}" = success
-          test "${{ needs.performance.result }}" = success
-          expected=(firefly-renders.zip firefly-action-frames.zip)
+          expected=(firefly-renders.zip)
           if [[ "${{ inputs.stills_only }}" != true ]]; then
             test "${{ needs.browser.result }}" = success
-            expected+=(firefly_360_showcase.mp4 firefly_pv_actions.mp4 web_preview.png web_wave.png web_face.png web_back.png web_wind.png)
+            expected+=(firefly_360_showcase.mp4 web_preview.png web_waist.png web_face.png web_back.png web_stage.png)
           fi
           tag="studio-$GITHUB_RUN_ID"
           gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[]|select(.size>0)|.name' > files.txt

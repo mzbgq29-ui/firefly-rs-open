@@ -19,7 +19,7 @@ pub struct Renderer {
     programs: Programs,
     textures: HashMap<String, gl::Texture>,
     vbo: gl::Buffer,
-    offset: Vec<usize>,
+
     vertices: Vec<Packed>,
     light_vp: Mat4,
     shadow_dirty: bool,
@@ -74,7 +74,7 @@ fn kind(m: &Material) -> i32 {
         "领带" => 11,
         "鞋子" | "鞋子饰" | "鞋子饰内侧" => 12,
         "裙子" | "裙子1" | "裙子内侧" => 13,
-        "羽翼" | "本体" | "武器" | "武器1" => 14,
+
         _ if m.tex == "脸.png" || m.tex == "表情.png" => 2,
         _ if m.sphere == "mc1.png" => 6,
         _ => 0,
@@ -163,21 +163,12 @@ impl Renderer {
         let programs = Programs::new(&g)?;
         let targets = Targets::create(&g, &caps, tier, size)?;
         let mut textures = HashMap::new();
-        let mut indices = vec![];
-        let mut offset = vec![];
-        for (i, m) in scene.models.iter().enumerate() {
-            let base = if i == 0 {
-                0
-            } else {
-                scene.models[0].vertices.len() as u32
-            };
-            offset.push(indices.len());
-            indices.extend(m.indices.iter().map(|x| *x + base));
-            for mat in &m.materials {
-                for name in [&mat.tex, &mat.sphere, &mat.toon] {
-                    if !textures.contains_key(name) {
-                        textures.insert(name.clone(), upload(&g, &caps, name, &load)?);
-                    }
+        let m = &scene.model;
+        let indices = &m.indices;
+        for mat in &m.materials {
+            for name in [&mat.tex, &mat.sphere, &mat.toon] {
+                if !textures.contains_key(name) {
+                    textures.insert(name.clone(), upload(&g, &caps, name, &load)?);
                 }
             }
         }
@@ -187,7 +178,7 @@ impl Renderer {
         g.bind_buffer(gl::ELEMENT_ARRAY_BUFFER, Some(ibo));
         g.buffer_data_u8_slice(
             gl::ELEMENT_ARRAY_BUFFER,
-            bytemuck::cast_slice(&indices),
+            bytemuck::cast_slice(indices),
             gl::STATIC_DRAW,
         );
         let vbo = g.create_buffer().map_err(anyhow::Error::msg)?;
@@ -216,7 +207,7 @@ impl Renderer {
             programs,
             textures,
             vbo,
-            offset,
+
             vertices: vec![],
             light_vp: Mat4::IDENTITY,
             shadow_dirty: true,
@@ -247,69 +238,60 @@ impl Renderer {
     unsafe fn draw(&self, scene: &Scene, pass: Pass) {
         let g = &self.g;
         let n = &self.programs.npr;
-        for (id, m) in scene.models.iter().enumerate() {
-            if id != 0 && id != scene.motion.prop {
-                continue;
+        for (i, mat) in scene.model.materials.iter().enumerate() {
+            let tint = scene.motion.pose.colors[i];
+            let transparent = tint.w < 0.999 || mat.name == "表情";
+            let k = kind(mat);
+            match pass {
+                Pass::Hair if k != 5 => continue,
+                Pass::Brow if k != 9 => continue,
+                Pass::Surface if transparent || matches!(k, 2 | 3 | 8 | 9) => continue,
+                Pass::Depth if transparent || mat.flags & 4 == 0 => continue,
+                Pass::Shell if transparent || mat.flags & 16 == 0 => continue,
+                Pass::Solid if transparent => continue,
+                Pass::Alpha if !transparent => continue,
+                _ => (),
             }
-            for (i, mat) in m.materials.iter().enumerate() {
-                let tint = if id == 0 {
-                    scene.motion.pose.colors[i]
+            if pass == Pass::Solid {
+                g.stencil_func(gl::ALWAYS, i32::from(k == 5), 0xff);
+            }
+            if !matches!(pass, Pass::Depth | Pass::Hair | Pass::Surface) {
+                n.int(g, "overlay", i32::from(pass == Pass::Brow));
+                if pass == Pass::Shell {
+                    g.enable(gl::CULL_FACE);
+                    g.cull_face(gl::FRONT)
+                } else if mat.flags & 1 == 0 {
+                    g.enable(gl::CULL_FACE);
+                    g.cull_face(gl::BACK)
                 } else {
-                    mat.color
+                    g.disable(gl::CULL_FACE)
+                }
+                let width = if pass == Pass::Shell {
+                    mat.width
+                        * match k {
+                            1 => 1.26,
+                            5 => 1.81,
+                            7 => 1.79,
+                            _ => 1.64,
+                        }
+                } else {
+                    0.
                 };
-                let transparent = tint.w < 0.999 || mat.name == "表情";
-                let k = kind(mat);
-                match pass {
-                    Pass::Hair if k != 5 => continue,
-                    Pass::Brow if k != 9 => continue,
-                    Pass::Surface if transparent || matches!(k, 2 | 3 | 8 | 9) => continue,
-                    Pass::Depth if transparent || mat.flags & 4 == 0 => continue,
-                    Pass::Shell if transparent || mat.flags & 16 == 0 => continue,
-                    Pass::Solid if transparent => continue,
-                    Pass::Alpha if !transparent => continue,
-                    _ => (),
-                }
-                if pass == Pass::Solid {
-                    g.stencil_func(gl::ALWAYS, i32::from(k == 5), 0xff);
-                }
-                if !matches!(pass, Pass::Depth | Pass::Hair | Pass::Surface) {
-                    n.int(g, "overlay", i32::from(pass == Pass::Brow));
-                    if pass == Pass::Shell {
-                        g.enable(gl::CULL_FACE);
-                        g.cull_face(gl::FRONT)
-                    } else if mat.flags & 1 == 0 {
-                        g.enable(gl::CULL_FACE);
-                        g.cull_face(gl::BACK)
-                    } else {
-                        g.disable(gl::CULL_FACE)
-                    }
-                    let width = if pass == Pass::Shell {
-                        mat.width
-                            * match k {
-                                1 => 1.26,
-                                5 => 1.81,
-                                7 => 1.79,
-                                _ => 1.64,
-                            }
-                    } else {
-                        0.
-                    };
-                    n.float(g, "width", width);
-                    n.v4(g, "ink", mat.edge);
-                    n.v4(g, "tint", tint);
-                    n.int(g, "kind", k);
-                    n.int(g, "mode", mat.mode as i32);
-                    n.sampler(g, "baseMap", 0, self.textures[&mat.tex]);
-                    n.sampler(g, "capMap", 1, self.textures[&mat.sphere]);
-                    n.sampler(g, "toonMap", 2, self.textures[&mat.toon]);
-                }
-                g.draw_elements(
-                    gl::TRIANGLES,
-                    mat.range.len() as i32,
-                    gl::UNSIGNED_INT,
-                    ((self.offset[id] + mat.range.start) * 4) as i32,
-                )
+                n.float(g, "width", width);
+                n.v4(g, "ink", mat.edge);
+                n.v4(g, "tint", tint);
+                n.int(g, "kind", k);
+                n.int(g, "mode", mat.mode as i32);
+                n.sampler(g, "baseMap", 0, self.textures[&mat.tex]);
+                n.sampler(g, "capMap", 1, self.textures[&mat.sphere]);
+                n.sampler(g, "toonMap", 2, self.textures[&mat.toon]);
             }
+            g.draw_elements(
+                gl::TRIANGLES,
+                mat.range.len() as i32,
+                gl::UNSIGNED_INT,
+                (mat.range.start * 4) as i32,
+            )
         }
     }
     /// # Safety
@@ -420,7 +402,7 @@ impl Renderer {
         );
         g.enable(gl::STENCIL_TEST);
         g.stencil_op(gl::KEEP, gl::KEEP, gl::REPLACE);
-        p.npr.float(g, "pulse", scene.motion.pulse);
+
         self.draw(scene, Pass::Solid);
         g.disable(gl::STENCIL_TEST);
         self.draw(scene, Pass::Shell);
@@ -448,16 +430,8 @@ impl Renderer {
                 "time",
                 scene.motion.phase.map_or(scene.motion.t, |a| 1.5 * a.sin()),
             );
-            p.motes.float(g, "pulse", scene.motion.pulse);
-            p.motes.float(g, "lantern", scene.motion.lantern);
             p.motes.float(g, "wind", scene.motion.breeze as f32);
-            p.motes.float(g, "travel", scene.motion.wind_travel);
-            p.motes.v3(g, "burst", scene.motion.burst);
-            g.draw_arrays(
-                gl::TRIANGLES,
-                0,
-                6 * if scene.motion.pulse > 0.01 { 240 } else { 172 },
-            )
+            g.draw_arrays(gl::TRIANGLES, 0, 6 * 172);
         }
         g.disable(gl::BLEND);
         g.disable(gl::DEPTH_TEST);

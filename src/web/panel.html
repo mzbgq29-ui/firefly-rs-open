@@ -3,24 +3,35 @@
   <div>星穹档案<small>ASTRAL ARCHIVE</small></div>
 </div>
 <aside id="panel">
-<button id="fold" data-cmd="fold"><i>✧</i>演出控制<span></span></button>
+<button id="fold" data-cmd="fold" aria-controls="body"><i aria-hidden="true">✧</i>观赏设置<span></span></button>
 <div id="body">
-<nav><button id="tab0" data-cmd="tab0">动作</button><button id="tab1" data-cmd="tab1">神情</button><button id="tab2" data-cmd="tab2">舞台</button></nav>
-@CAM
-<div class="page p0">@ACT @PROP</div>
-<div class="page p1">@MOOD @FACE<section><h3>细节</h3><div class="grid"><button id="vowel" data-cmd="vowel">元音口型</button><button data-cmd="blink">眨眼</button></div></section></div>
-<div class="page p2">@LIGHT @WIND @QUALITY<section><div class="grid"><button id="look" data-cmd="look">视线跟随</button><button id="motes" data-cmd="motes">萤火微粒</button></div></section><small id="gpu"></small></div>
-<footer><button data-cmd="reset">↺　重置</button><button id="pause" data-cmd="pause">Ⅱ　暂停</button></footer>
+<nav aria-label="观赏设置"><button id="tab0" data-cmd="tab0">镜头</button><button id="tab1" data-cmd="tab1">神情</button><button id="tab2" data-cmd="tab2">舞台</button></nav>
+<div class="page p0">
+  @CAM
+  <footer><button id="reset" data-cmd="reset">↺　重置</button><button id="pause" data-cmd="pause">Ⅱ　暂停</button></footer>
+</div>
+<div class="page p1">
+  @FACE
+  <section><h3>细节</h3><div class="grid">
+    <button id="blink" data-cmd="blink">立即眨眼</button><button id="vowel" data-cmd="vowel">元音口型</button>
+    <button id="auto" data-cmd="auto">自动眨眼</button><button id="look" data-cmd="look">视线跟随</button>
+  </div></section>
+</div>
+<div class="page p2">
+  @LIGHT @WIND @QUALITY
+  <button id="motes" data-cmd="motes">萤火微粒</button>
+  <small id="gpu"></small>
+</div>
 <details id="credits"><summary>版权与借物表</summary>
-<p>《崩坏：星穹铁道》流萤 3.0<br>角色、道具模型及贴图 © miHoYo / HoYoverse<br>发布 · 模之屋《崩坏：星穹铁道》官方<br>模型编辑 · 神帝宇<br>程序动作与渲染 · firefly-rs</p>
+<p>《崩坏：星穹铁道》流萤 3.0<br>角色模型及贴图 © miHoYo / HoYoverse<br>发布 · 模之屋《崩坏：星穹铁道》官方<br>模型编辑 · 神帝宇<br>待机与渲染 · firefly-rs</p>
 <p>感谢 <a href="https://github.com/maracchi-konoenmuda/12-11-2026-Robin-in-C" target="_blank" rel="noopener noreferrer">Robin in C</a> 的架构参考。</p>
 <p>仅供非商业同人学习与实时渲染技术展示。模型及贴图不适用源码许可证，禁止商用和二次配布。本项目展示授权不转授。请遵守<a href="./assets/使用规则.txt" target="_blank" rel="noopener">原使用规则</a>和完整配布条款。</p>
 <a href="https://github.com/mzbgq29-ui/firefly-rs-open" target="_blank" rel="noopener noreferrer">源代码与声明 ↗</a>
 </details>
 </div>
 </aside>
-<div id="identity"><div class="stars">✦✦✦✦✦</div><strong>流萤</strong><small>FIREFLY</small><div id="status"></div></div>
-<div id="line" aria-live="polite"></div>
+<div id="identity"><div class="stars">✦ ✦ ✦ ✦ ✦</div><strong>流萤</strong><small>FIREFLY</small><div id="status"></div></div>
+
 <div id="tools">
 <button data-cmd="photo" id="photo" aria-label="拍照保存 PNG" title="拍照 (S)"><svg viewBox="0 0 24 24"><path d="M3 7h4l2-3h6l2 3h4v13H3Z"/><circle cx="12" cy="13" r="4"/></svg></button>
 <button data-cmd="screen" title="全屏" aria-label="全屏"><svg viewBox="0 0 24 24"><path d="M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5"/></svg></button>
