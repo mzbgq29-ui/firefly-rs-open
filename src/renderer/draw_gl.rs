@@ -450,6 +450,7 @@ impl Renderer {
             );
             p.motes.float(g, "pulse", scene.motion.pulse);
             p.motes.float(g, "wind", scene.motion.breeze as f32);
+            p.motes.float(g, "travel", scene.motion.wind_travel);
             p.motes.v3(g, "burst", scene.motion.burst);
             g.draw_arrays(
                 gl::TRIANGLES,

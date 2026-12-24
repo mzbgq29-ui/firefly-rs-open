@@ -90,7 +90,17 @@ fn main() -> Result<()> {
                 opts.mood = n - 1;
                 explicit_mood = true
             }
-            "--gesture" => gesture = Some(choice(&GESTURES, &value()?)?),
+            "--gesture" => {
+                let name = value()?;
+                gesture = Some(choice(
+                    &GESTURES,
+                    if name.eq_ignore_ascii_case("wind") {
+                        "WindSwept"
+                    } else {
+                        &name
+                    },
+                )?)
+            }
             "--prop" => {
                 opts.prop = choice(&PROPS, &value()?)?;
                 explicit_prop = true
@@ -114,7 +124,7 @@ fn main() -> Result<()> {
             "--no-particles" => opts.particles = false,
             "--smoke" => opts.smoke = true,
             "--help" | "-h" => {
-                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR | --render-action DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--mood 1..7] [--gesture {GESTURES:?}] [--prop {PROPS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
+                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR | --render-action DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--mood 1..7] [--gesture wind | {GESTURES:?}] [--prop {PROPS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
                 return Ok(());
             }
             _ => bail!("unknown argument {flag}"),
@@ -210,6 +220,34 @@ mod interaction_tests {
             Scene::load(crate::native::models().unwrap(), 0, 0, 0).unwrap(),
             0,
         )
+    }
+    #[test]
+    fn sidewind_reaches_temple_and_releases() {
+        let mut l = player();
+        l.scene.motion.perform(7, true);
+        assert_eq!(GESTURES[7], "WindSwept");
+        let m = &l.scene.models[0];
+        let a = &mut l.scene.motion;
+        let mut travel = 0.;
+        for i in 0..395 {
+            a.tick(m, vec3(0., -57., 13.));
+            assert!(a.wind_travel >= travel);
+            travel = a.wind_travel;
+            if (100..170).contains(&i) {
+                let p = &a.pose;
+                let hand = p.joint(m, 31);
+                let local = p.skin[15].q.conjugate() * (hand - p.skin[15].t);
+                assert!(
+                    local.x < -1. && local.y < -0.86 && local.z > 17.25,
+                    "{local}"
+                );
+                assert!(p.joint(m, 49).z < 12.5);
+                assert!(p.joint(m, 74).distance(p.joint(m, 9)) < 0.055);
+            }
+        }
+        assert!((8.0..26.).contains(&travel));
+        assert_eq!(a.goal, 0);
+        assert!(a.pose.joint(m, 31).z < 12.5);
     }
     #[test]
     fn whole_repertoire_is_finite() {

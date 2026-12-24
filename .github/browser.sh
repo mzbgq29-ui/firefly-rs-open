@@ -71,6 +71,9 @@ echo "Multisample WebGL profile $profile"
 [[ "$profile" == *"Bloom 5"* && "$profile" != *" 0×"* ]]
 settle
 click '#tab0'
+click '#act7'
+locate '#stage[data-action="7"]' >/dev/null
+shot web_wind.png
 click '#act5'
 locate '#stage[data-action="5"]' >/dev/null
 sleep 1

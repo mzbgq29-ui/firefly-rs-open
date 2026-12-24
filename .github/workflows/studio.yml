@@ -40,7 +40,7 @@ jobs:
           if [[ "${{ inputs.stills_only }}" == false ]] && ! command -v ffmpeg; then
             sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 install -y --no-install-recommends ffmpeg
           fi
-      - name: Render 17 views including a 1920x1080 stage
+      - name: Render 22 views including a 1920x1080 stage
         env:
           LIBGL_ALWAYS_SOFTWARE: '1'
           GALLIUM_DRIVER: llvmpipe
@@ -90,10 +90,10 @@ jobs:
           sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 update -qq
           sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=20 -o Acquire::http::Timeout=20 install -y --no-install-recommends busybox fonts-noto-cjk
           timeout 800 bash .github/browser.sh
-      - name: Publish four verified browser captures
+      - name: Publish five verified browser captures
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/publish-studio.sh web_preview.png web_wave.png web_face.png web_back.png
+        run: bash .github/publish-studio.sh web_preview.png web_wave.png web_face.png web_back.png web_wind.png
   performance:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
@@ -144,7 +144,7 @@ jobs:
           expected=(firefly-renders.zip firefly-action-frames.zip)
           if [[ "${{ inputs.stills_only }}" != true ]]; then
             test "${{ needs.browser.result }}" = success
-            expected+=(firefly_360_showcase.mp4 firefly_pv_actions.mp4 web_preview.png web_wave.png web_face.png web_back.png)
+            expected+=(firefly_360_showcase.mp4 firefly_pv_actions.mp4 web_preview.png web_wave.png web_face.png web_back.png web_wind.png)
           fi
           tag="studio-$GITHUB_RUN_ID"
           gh release view "$tag" -R "$GITHUB_REPOSITORY" --json assets --jq '.assets[]|select(.size>0)|.name' > files.txt

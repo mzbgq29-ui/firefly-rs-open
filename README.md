@@ -12,7 +12,7 @@
 - **全身**　拖动舞台环绕角色。主光随镜头移动，头发、肩带和外套在背面保留层次。
 - **面部**　观察刘海投影和眼睑。正脸的颊影沿颧骨收拢，转到侧面时切换到暖桃色暗面。
 - **背面**　银发与青绿发尾保留原始手绘纹理。打开「舞台」切换微风，观察发束、蝴蝶结与裙褶。
-- **动作**　14 个动作可选。试试天台拢发、清风拂发、变身启动和格拉默挥斩。按 Z 隐藏界面，按 S 导出不含 HUD 的 PNG。
+- **动作**　14 个动作可选。试试清风拂过、天台拢发、变身启动和格拉默挥斩。按 Z 隐藏界面，按 S 导出不含 HUD 的 PNG。
 
 [环绕与动作短片](https://github.com/mzbgq29-ui/firefly-rs-open/releases) 由 Studio 工作流单独发布。影片为无声演示，玩家参考帧仅在开发阶段用于本地对照。
 
@@ -46,6 +46,12 @@ python3 -m http.server 8080
 [网页宿主](src/web) 使用 wasm-bindgen、web-sys 和 glow。Rust 负责异步读取文件、PNG 解码、DOM 状态、Pointer Events、RAF、WebGL 2 和画布导出。HTML 仅启动模块，着色器与原生宿主共享。浏览器按 DPR、像素总量与长边限制设置画布，控制高分屏显存占用。WebGL 2 查询浮点扩展以及颜色、深度模板缓冲均支持的 MSAA 采样数。
 
 ## 动作编排与摄影
+
+**清风拂过** 位于动作面板第四行右侧。侧风先拨动发饰和披风，再带动重心转移、抬手护发和轻按裙侧，最后回眸收手。总长 6 秒，横掠的萤火会随风减速。与自动待机中较轻的「清风拂发」分开控制。
+
+```sh
+./firefly --render-action wind-frames --gesture wind --frames 144 --fps 24 --size 640x800 --azimuth 352
+```
 
 在「动作」页选择「天台拢发」「清风拂发」「双手合心」「变身启动」或「格拉默挥斩」。手势会带出相应表情和道具。天台拢发、清风拂发也会在普通待机中间歇出现。环绕影片独立使用循环待机，避免一次性演出在片尾截断。
 
@@ -102,7 +108,7 @@ python3 -m http.server 8080
 | `--time` | 起始秒数 0–600，按 60 Hz 从初始姿态推进，默认 0 |
 | `--mood` | 1 Calm 平静、2 Warm 温暖、3 Cheerful 欢快、4 Resolute 坚定、5 Concerned 关切、6 Shy 害羞、7 Surprised 惊讶 |
 | `--prop` | none 默认、henshin 萨姆变身器、weapon 武器 |
-| `--gesture` | idle 呼吸、wave 挥手、cradle 轻捧、turn 转身、guard 警戒、ignition 变身、spin 旋转、curtsey 提裙、thoughtful 托腮、heart 合心、flourish 挥斩、stargaze 眺望、rooftop 天台拢发、breeze 清风拂发。未指定时按道具选 idle、cradle 或 guard |
+| `--gesture` | idle 呼吸、wave 挥手、cradle 轻捧、turn 转身、guard 警戒、ignition 变身、spin 旋转、wind 清风拂过（也可用 WindSwept）、thoughtful 托腮、heart 合心、flourish 挥斩、stargaze 眺望、rooftop 天台拢发、breeze 清风拂发。未指定时按道具选 idle、cradle 或 guard |
 | `--lighting` | studio 星穹展台（默认）、golden 匹诺康尼暖暮、night 秘密基地萤火夜 |
 | `--no-particles` | 关闭萤火粒子 |
 | `--inspect` | 直接打印三个模型的结构、骨骼、材质、Morph 和物理数据 |
@@ -171,7 +177,7 @@ python3 -m http.server 8080
 | --- | --- |
 | [三端编译](.github/workflows/ci.yml) | 生成 Linux、Windows、macOS Universal 和 WebAssembly 包，审计 `build-<run-id>` 中的文件 |
 | [在线体验](.github/workflows/deploy-pages.yml) | 编译、实测 WebGL 2，部署 Pages 并验证线上提交与 WASM 响应 |
-| [渲染验收](.github/workflows/studio.yml) | 在 Actions 中选择 **Studio captures and action films → Run workflow**。默认输出 17 张静帧、四张浏览器截图、11 组动作分镜、6 秒环绕视频和 39 秒动作短片，保存到 `studio-<run-id>`。勾选 `stills_only` 只出静帧和动作分镜 |
+| [渲染验收](.github/workflows/studio.yml) | 在 Actions 中选择 **Studio captures and action films → Run workflow**。默认输出 22 张静帧、五张浏览器截图、11 组动作分镜、6 秒环绕视频和 42 秒动作短片，保存到 `studio-<run-id>`。勾选 `stills_only` 只出静帧和动作分镜 |
 
 
 [Pages 工作流](.github/workflows/deploy-pages.yml) 在主分支更新时编译 Rust WebAssembly，在 Chromium 中验证 WebGL 2 与互动控件，再发布静态站点。

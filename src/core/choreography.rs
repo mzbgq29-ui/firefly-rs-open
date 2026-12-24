@@ -35,7 +35,7 @@ pub fn phrase(t: f32, start: f32, peak: f32, end: f32, rest: f32) -> f32 {
     ease((t - start) / (peak - start)) * (1. - ease((t - end) / (rest - end)))
 }
 pub const DURATION: [f32; 14] = [
-    3., 3.45, 4.2, 2.8, 3., 3.3, 3.05, 3.25, 3.9, 4.05, 3.5, 4.2, 4.35, 4.8,
+    3., 3.45, 4.2, 2.8, 3., 3.3, 3.05, 6.0, 3.9, 4.05, 3.5, 4.2, 4.35, 4.8,
 ];
 pub const RAISE: &[(f32, f32)] = &[
     (0., 0.),
@@ -77,15 +77,97 @@ pub const SLASH: &[(f32, f32)] = &[
     (2.34, 0.62),
     (3.19, 0.),
 ];
-pub const BOW: &[(f32, f32)] = &[
-    (0., 0.),
-    (0.3, 0.031),
-    (0.83, 0.58),
-    (1.42, 1.),
-    (1.94, 0.91),
-    (2.77, 0.015),
-    (3.1, 0.),
-];
+/// A crosswind arrives before the shoulders move. The second gust hits while
+/// the fingers are already at the temple. The smile survives the last ripple.
+pub struct WindSwept {
+    time: f32,
+    weight: f32,
+    pub force: f32,
+    pub brace: f32,
+    pub skirt: f32,
+    pub tuck: f32,
+    pub glance: f32,
+    pub smile: f32,
+    pub squint: f32,
+}
+impl WindSwept {
+    pub fn sample(time: f32, weight: f32) -> Self {
+        let wind = curve(
+            time,
+            &[
+                (0., 0.),
+                (0.37, 0.14),
+                (0.64, 0.31),
+                (1.12, 1.),
+                (1.56, 0.68),
+                (2.11, 0.92),
+                (2.7, 0.51),
+                (3.17, 0.59),
+                (3.85, 0.17),
+                (4.7, 0.),
+            ],
+        );
+        Self {
+            time,
+            weight,
+            force: weight * wind,
+            brace: weight
+                * curve(
+                    time,
+                    &[
+                        (0., 0.),
+                        (0.34, -0.064),
+                        (0.93, 0.78),
+                        (1.46, 1.),
+                        (2.13, 0.85),
+                        (2.53, 0.93),
+                        (3.52, 0.61),
+                        (4.85, -0.062),
+                        (5.79, 0.),
+                    ],
+                ),
+            skirt: weight * phrase(time, 0.53, 1.49, 3.49, 4.88),
+            tuck: weight * phrase(time, 1.52, 2.82, 3.37, 4.46),
+            glance: weight * phrase(time, 2.68, 3.99, 4.58, 5.88),
+            smile: weight * phrase(time, 1.92, 3.8, 4.68, 5.97),
+            squint: weight
+                * curve(
+                    time,
+                    &[
+                        (0., 0.),
+                        (0.7, 0.05),
+                        (1.08, 0.83),
+                        (1.51, 0.34),
+                        (2.14, 0.51),
+                        (2.7, 0.21),
+                        (3.48, 0.),
+                        (4.09, 0.),
+                        (4.29, 0.88),
+                        (4.55, 0.),
+                    ],
+                ),
+        }
+    }
+    pub fn hand(&self, delay: f32) -> f32 {
+        self.weight
+            * curve(
+                self.time - delay,
+                &[
+                    (0., 0.),
+                    (0.39, 0.02),
+                    (0.73, 0.24),
+                    (1.16, 0.84),
+                    (1.45, 1.),
+                    (2.16, 0.978),
+                    (2.86, 1.),
+                    (3.58, 0.936),
+                    (4.04, 0.74),
+                    (4.72, 0.22),
+                    (5.22, 0.),
+                ],
+            )
+    }
+}
 pub const CLASP: &[(f32, f32)] = &[
     (0., 0.),
     (0.25, 0.024),

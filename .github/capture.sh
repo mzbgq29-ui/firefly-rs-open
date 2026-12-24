@@ -26,3 +26,9 @@ shot right_profile --preset face --azimuth 78 --time 1.1
 shot left_profile --preset face --azimuth 270 --time 1.1
 shot hair_profile --preset waist --azimuth 235 --time 1.1
 "$bin" --render-still renders/studio_1080.png --preset full --time 1.1 --quality ultra --size 1920x1080
+# Crosswind contact, profile clearance, flaring locks, and return to camera.
+shot wind_peak --gesture wind --preset full --azimuth 352 --time 1.52
+shot wind_temple --gesture wind --preset waist --azimuth 352 --time 2.17
+shot wind_profile --gesture wind --preset waist --azimuth 64 --time 2.54
+shot wind_back --gesture wind --preset waist --azimuth 197 --time 2.27
+shot wind_smile --gesture wind --preset waist --azimuth 352 --time 4.66

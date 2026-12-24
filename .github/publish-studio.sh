@@ -4,7 +4,7 @@ set -euo pipefail
 test "$GITHUB_REF" = refs/heads/main
 for f in "$@"; do
   case "$f" in
-    firefly-renders.zip|firefly-action-frames.zip|firefly_360_showcase.mp4|firefly_pv_actions.mp4|web_preview.png|web_wave.png|web_face.png|web_back.png) ;;
+    firefly-renders.zip|firefly-action-frames.zip|firefly_360_showcase.mp4|firefly_pv_actions.mp4|web_preview.png|web_wave.png|web_face.png|web_back.png|web_wind.png) ;;
     *) echo "Unexpected output $f" >&2; exit 1 ;;
   esac
   test -s "$f"
