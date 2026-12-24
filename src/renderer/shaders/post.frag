@@ -14,13 +14,13 @@ void main(){
  vec2 texel=1./vec2(textureSize(scene,0));
  vec3 c=vec3(0.);float w=0.;
  for(int j=-radius;j<=radius;j++)for(int i=-radius;i<=radius;i++){
-   vec2 d=vec2(i,j);float w0=exp(-1.94*dot(d,d));
+   vec2 d=vec2(i,j);float w0=exp(-2.37*dot(d,d));
    c+=texture(scene,st+d*texel).rgb*w0;w+=w0;
  }
  c/=w;
  if(hdr!=0){
-   c+=.12*texture(glowA,st).rgb+.125*texture(glowB,st).rgb+
-      .145*texture(glowC,st).rgb+.135*texture(glowD,st).rgb+.115*texture(glowE,st).rgb;
+   c+=.054*texture(glowA,st).rgb+.044*texture(glowB,st).rgb+
+      .031*texture(glowC,st).rgb+.019*texture(glowD,st).rgb+.012*texture(glowE,st).rgb;
  }
  frag=vec4(srgb(film(max(c,0.))),1.);
 }

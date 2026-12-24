@@ -24,17 +24,25 @@ pub struct Renderer {
     light_vp: Mat4,
     shadow_dirty: bool,
     lighting: usize,
+    key: Vec3,
+    lock_view: Mat4,
 }
-fn light(mode: usize) -> Vec3 {
-    [
-        vec3(-0.51, -0.84, 0.72),
-        vec3(0.86, -0.34, 0.44),
-        vec3(-0.75, 0.39, 0.58),
-    ][mode]
-        .normalize()
+/// A studio turntable rotates the character relative to the key and backdrop.
+/// Keep the stage upright at steep elevations, never letting the key dip below the floor.
+fn light(mode: usize, view: Mat4) -> Vec3 {
+    let camera = Mat3::from_mat4(view).transpose();
+    let right = camera.x_axis;
+    let toward = right.cross(Vec3::Z);
+    let pitch = camera.z_axis.z;
+    let studio = (-0.51 * right + 0.84 * toward + (0.70 + 0.27 * pitch) * Vec3::Z).normalize();
+    match mode {
+        1 => vec3(0.86, -0.34, 0.44).normalize(),
+        2 => vec3(-0.75, 0.39, 0.58).normalize(),
+        _ => studio,
+    }
 }
-fn fit(vertices: &[Packed], mode: usize) -> Mat4 {
-    let v = Mat4::look_at_rh(light(mode) * 42., Vec3::ZERO, Vec3::Z);
+fn fit(vertices: &[Packed], sun: Vec3) -> Mat4 {
+    let v = Mat4::look_at_rh(sun * 42., Vec3::ZERO, Vec3::Z);
     let mut lo = Vec3::MAX;
     let mut hi = Vec3::MIN;
     for x in vertices {
@@ -61,6 +69,8 @@ fn kind(m: &Material) -> i32 {
         "眼白" => 8,
         "眉毛" => 9,
         "外套" => 10,
+        "肩带" => 15,
+        "背饰铃铛" => 16,
         "领带" => 11,
         "鞋子" | "鞋子饰" | "鞋子饰内侧" => 12,
         "裙子" | "裙子1" | "裙子内侧" => 13,
@@ -211,6 +221,8 @@ impl Renderer {
             light_vp: Mat4::IDENTITY,
             shadow_dirty: true,
             lighting: 0,
+            key: Vec3::ZERO,
+            lock_view: Mat4::ZERO,
         })
     }
     /// # Safety
@@ -226,7 +238,7 @@ impl Renderer {
         let t = &self.targets;
         s.bind(g);
         s.mat(g, "lightVP", self.light_vp);
-        s.v3(g, "light", light(self.lighting));
+        s.v3(g, "light", self.key);
         s.int(g, "environment", self.lighting as i32);
         s.v3(g, "eye", v.eye);
         s.int(g, "taps", [0, 16, 16, 8, 4][t.tier]);
@@ -274,9 +286,9 @@ impl Renderer {
                         mat.width
                             * match k {
                                 1 => 1.26,
-                                5 => 1.69,
+                                5 => 1.81,
                                 7 => 1.79,
-                                _ => 1.5,
+                                _ => 1.64,
                             }
                     } else {
                         0.
@@ -323,16 +335,32 @@ impl Renderer {
             self.shadow_dirty = true;
         }
         g.depth_mask(true);
+        // Camera-depth discontinuities separate overlapping locks even when their normals agree.
+        if self.shadow_dirty || self.lock_view != v.vp {
+            self.lock_view = v.vp;
+            g.bind_framebuffer(gl::FRAMEBUFFER, Some(t.locks));
+            g.viewport(0, 0, w, h);
+            g.enable(gl::DEPTH_TEST);
+            g.disable(gl::CULL_FACE);
+            g.clear(gl::DEPTH_BUFFER_BIT);
+            p.depth.bind(g);
+            p.depth.mat(g, "vp", v.vp);
+            self.draw(scene, Pass::Hair);
+        }
         let head = scene.motion.pose.skin[15];
         let inv_head = Mat4::from_rotation_translation(head.q, head.t).inverse();
         let center = head.point(vec3(0., -0.42, 18.85));
-        let sun = light(scene.lighting);
-        let hair_light = (head.q * Vec3::NEG_Y + sun * 0.52).normalize();
+        let sun = light(scene.lighting, v.view);
+        let hair_light = (head.q * Vec3::NEG_Y + sun * 0.44).normalize();
         let hair_vp = Mat4::orthographic_rh_gl(-1.7, 1.7, -1.7, 1.7, 0.1, 9.)
             * Mat4::look_at_rh(center + hair_light * 4., center, head.q * Vec3::Z);
-        if self.shadow_dirty || self.lighting != scene.lighting {
+        if self.shadow_dirty
+            || self.lighting != scene.lighting
+            || self.key.distance_squared(sun) > 1e-10
+        {
+            self.key = sun;
             self.lighting = scene.lighting;
-            self.light_vp = fit(&self.vertices, self.lighting);
+            self.light_vp = fit(&self.vertices, self.key);
             g.bind_framebuffer(gl::FRAMEBUFFER, Some(t.shadow));
             g.viewport(0, 0, t.map_size, t.map_size);
             g.enable(gl::DEPTH_TEST);
@@ -375,6 +403,7 @@ impl Renderer {
         p.npr.mat(g, "invHead", inv_head);
         p.npr.mat(g, "hairVP", hair_vp);
         p.npr.sampler(g, "hairMap", 4, t.hair_depth);
+        p.npr.sampler(g, "lockMap", 5, t.lock_depth);
         g.enable(gl::STENCIL_TEST);
         g.stencil_op(gl::KEEP, gl::KEEP, gl::REPLACE);
         p.npr.float(g, "pulse", scene.motion.pulse);
@@ -490,4 +519,28 @@ enum Pass {
     Solid,
     Shell,
     Alpha,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn studio_key_tracks_view_through_a_revolution() {
+        let mut reference = Vec3::ZERO;
+        for i in 0..=8 {
+            let eye =
+                Quat::from_rotation_z(i as f32 * std::f32::consts::FRAC_PI_4) * vec3(0., -12., 1.);
+            let view = Mat4::look_at_rh(eye, Vec3::ZERO, Vec3::Z);
+            let k = light(0, view);
+            assert!(k.z > 0.4);
+            let local = view.transform_vector3(k);
+            if i == 0 {
+                reference = local
+            }
+            assert!(local.distance(reference) < 1e-5);
+            for mode in [1, 2] {
+                assert_eq!(light(mode, view), light(mode, Mat4::IDENTITY))
+            }
+        }
+    }
 }

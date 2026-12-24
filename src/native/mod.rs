@@ -116,6 +116,9 @@ impl Host {
         };
         let scene = Scene::load(models()?, o.mood, o.prop, o.gesture)?;
         let mut live = Live::new(scene, o.preset);
+        if let Some(degrees) = o.azimuth {
+            live.target.yaw = -degrees.to_radians()
+        }
         live.particles = o.particles;
         live.scene.lighting = o.lighting;
         let renderer = unsafe {

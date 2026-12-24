@@ -14,6 +14,7 @@ struct Options {
     start: u32,
     end: Option<u32>,
     preset: usize,
+    azimuth: Option<f32>,
     tier: usize,
     mood: usize,
     gesture: usize,
@@ -40,6 +41,7 @@ fn main() -> Result<()> {
         start: 0,
         end: None,
         preset: 0,
+        azimuth: None,
         tier: 0,
         mood: 0,
         gesture: 0,
@@ -70,6 +72,11 @@ fn main() -> Result<()> {
             "--frame-start" => opts.start = value()?.parse()?,
             "--frame-end" => opts.end = Some(value()?.parse()?),
             "--render-still" => opts.out = Some(value()?.into()),
+            "--azimuth" => {
+                let a: f32 = value()?.parse()?;
+                ensure!(a.is_finite(), "invalid angle");
+                opts.azimuth = Some(a.rem_euclid(360.))
+            }
             "--preset" => opts.preset = choice(&PRESETS, &value()?)?,
             "--quality" => opts.tier = choice(&QUALITY, &value()?)?,
             "--mood" => {
@@ -102,7 +109,7 @@ fn main() -> Result<()> {
             "--no-particles" => opts.particles = false,
             "--smoke" => opts.smoke = true,
             "--help" | "-h" => {
-                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--quality {QUALITY:?}] [--time seconds] [--mood 1..7] [--gesture {GESTURES:?}] [--prop {PROPS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
+                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--mood 1..7] [--gesture {GESTURES:?}] [--prop {PROPS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
                 return Ok(());
             }
             _ => bail!("unknown argument {flag}"),

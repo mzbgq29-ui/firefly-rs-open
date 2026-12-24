@@ -29,5 +29,5 @@ js-sys = "0.3"
 web-sys = {version = "0.3", features = [
     "Window", "Document", "Element", "Event", "EventTarget", "Node", "HtmlElement",
     "HtmlCanvasElement", "KeyboardEvent", "MouseEvent", "PointerEvent", "WheelEvent",
-    "WebGl2RenderingContext", "Response", "console"
+    "WebGl2RenderingContext", "WebGlSync", "Response", "console"
 ]}

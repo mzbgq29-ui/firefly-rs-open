@@ -71,6 +71,20 @@ impl Caps {
         } else {
             3
         };
+        // Several WebGL 2 implementations report only four samples. Medium
+        // asks for at most two and would otherwise run with no antialiasing.
+        #[cfg(target_arch = "wasm32")]
+        let auto = if auto == 3
+            && samples >= 4
+            && limit >= 4096
+            && web_formats.iter().any(|&(f, n)| f != gl::RGBA8 && n == 4)
+            && web.drawing_buffer_width() >= 880
+            && web.drawing_buffer_height() >= 480
+        {
+            2
+        } else {
+            auto
+        };
         eprintln!(
             "{name} | max size {limit} samples {samples} anisotropy {aniso} auto {}",
             QUALITY[auto]
@@ -97,6 +111,8 @@ pub struct Targets {
     pub hair: gl::Framebuffer,
     pub hair_depth: gl::Texture,
     pub hair_size: i32,
+    pub locks: gl::Framebuffer,
+    pub lock_depth: gl::Texture,
     pub bloom: Vec<BloomLevel>,
     pub size: (i32, i32),
     pub tier: usize,
@@ -193,6 +209,8 @@ impl Targets {
         let mut targets = Self {
             samples: 0,
             format: gl::RGBA8,
+            locks: fb()?,
+            lock_depth: texture(g)?,
             hair: fb()?,
             hair_depth: texture(g)?,
             hair_size,
@@ -235,6 +253,17 @@ impl Targets {
                 hair_size
             ),
             "hair depth target"
+        );
+        ensure!(
+            attach(
+                g,
+                targets.locks,
+                targets.lock_depth,
+                gl::DEPTH_COMPONENT24,
+                w,
+                h
+            ),
+            "lock depth"
         );
         for samples in [8, 4, 2, 0] {
             if samples > [0, 8, 4, 2, 0][tier].min(caps.samples) {
@@ -299,6 +328,8 @@ impl Targets {
             g.delete_texture(l.tex)
         }
         g.delete_texture(self.hair_depth);
+        g.delete_texture(self.lock_depth);
+        g.delete_framebuffer(self.locks);
         for f in [
             self.hair,
             self.shadow,

@@ -6,7 +6,7 @@ vec3 sampleLight(vec2 uv){
  vec3 c=texture(sourceMap,uv).rgb;
  if(extractLight==0)return c;
  float peak=max(max(c.r,c.g),c.b);
- return c*clamp((peak-1.)/max(peak,.01),0.,1.);
+ return c*clamp((peak-1.18)/max(peak,.01),0.,1.);
 }
 void main(){
  // The three bilinear taps per axis approximate a separable Gaussian at half scale.

@@ -83,6 +83,11 @@ impl Springs {
                 + vec2(-accel.y, accel.x) * 0.0018
                 + vec2(0.025, -0.033 * side) * gust)
                 * s.gain;
+            // Counter the outward fan of the authored shoulder ribbons in rest pose.
+            if matches!(s.index, 315 | 329) {
+                p.local[s.index].q *=
+                    Quat::from_rotation_x(-0.37) * Quat::from_rotation_y(side * 0.29);
+            }
             if b.name.starts_with("qz_0_") {
                 let radial = vec2(b.p.y, -b.p.x).normalize_or_zero();
                 goal += radial

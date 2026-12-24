@@ -32,10 +32,8 @@ fn fail(doc: &Document, e: &JsValue) {
         )));
     }
 }
-async fn fetch(window: &Window, name: &str) -> Result<Vec<u8>> {
-    let r = JsFuture::from(window.fetch_with_str(&format!("./assets/{name}")))
-        .await?
-        .dyn_into::<Response>()?;
+async fn read_response(request: js_sys::Promise, name: &str) -> Result<Vec<u8>> {
+    let r = JsFuture::from(request).await?.dyn_into::<Response>()?;
     if !r.ok() {
         return Err(message(format!("{name} HTTP {}", r.status())));
     }
@@ -51,6 +49,8 @@ struct Player {
     size: (i32, i32),
     last: Option<f64>,
     frames: u32,
+    web: WebGl2RenderingContext,
+    pending: Option<web_sys::WebGlSync>,
 }
 fn resolution(window: &Window, canvas: &HtmlCanvasElement) -> (i32, i32) {
     let w = canvas.client_width().max(1) as f64;
@@ -67,6 +67,15 @@ fn resolution(window: &Window, canvas: &HtmlCanvasElement) -> (i32, i32) {
 }
 impl Player {
     fn frame(&mut self, now: f64) -> Result<()> {
+        // Backpressure: do not submit more skinning, shadows and MSAA while the
+        // previous WebGL frame is still queued. Poll without blocking browser input.
+        if let Some(sync) = self.pending.as_ref() {
+            match self.web.client_wait_sync_with_u32(sync, 0, 0) {
+                glow::TIMEOUT_EXPIRED => return Ok(()),
+                glow::WAIT_FAILED => return Err(message("WebGL fence failed")),
+                _ => self.web.delete_sync(Some(sync)),
+            }
+        }
         let dt = self
             .last
             .replace(now)
@@ -98,13 +107,15 @@ impl Player {
         }
         self.live.pose_dirty = false;
         self.after_frame()?;
+        self.pending = self.web.fence_sync(glow::SYNC_GPU_COMMANDS_COMPLETE, 0);
+        self.web.flush();
         self.frames = self.frames.wrapping_add(1);
         if self.frames == 1 {
             self.sync()?;
             node(&self.document, "loading")?.set_class_name("done");
             node(&self.document, "interface")?.set_class_name("ready");
         }
-        if self.frames <= 6 || self.frames % 12 == 0 {
+        if self.frames <= 6 || self.frames % 4 == 0 {
             self.canvas
                 .set_attribute("data-frame", &self.frames.to_string())?;
         }
@@ -162,8 +173,10 @@ async fn launch(window: Window, document: Document) -> Result<()> {
         "mc1.png",
         "mc3.png",
     ];
-    for (i, name) in assets.iter().enumerate() {
-        let data = fetch(&window, name).await?;
+    // Start HTTP requests together, consume in deterministic model order.
+    let requests = assets.map(|name| window.fetch_with_str(&format!("./assets/{name}")));
+    for (i, (name, request)) in assets.iter().zip(requests).enumerate() {
+        let data = read_response(request, name).await?;
         if i < 3 {
             models.push(Model::parse(&data).map_err(message)?)
         } else {
@@ -201,6 +214,8 @@ async fn launch(window: Window, document: Document) -> Result<()> {
         size,
         last: None,
         frames: 0,
+        web,
+        pending: None,
     }));
     controls::listen(&player)?;
     animate(player)

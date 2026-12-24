@@ -124,7 +124,7 @@ impl Live {
     }
     pub fn cycle_view(&self, phase: f32, aspect: f32) -> View {
         let mut orbit = self.orbit;
-        orbit.yaw += phase * std::f32::consts::TAU;
+        orbit.yaw -= phase * std::f32::consts::TAU;
         orbit.view(aspect, Vec3::ZERO)
     }
     pub fn cycle_tick(&mut self, phase: f32, aspect: f32) {

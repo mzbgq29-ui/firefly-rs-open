@@ -1,0 +1,69 @@
+name: Deploy WebGL showcase
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: github-pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.repository == 'mzbgq29-ui/firefly-rs-open' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/configure-pages@v5
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - name: Build Rust WASM and stage the authorized showcase
+        run: |
+          cargo build --release --locked --lib --target wasm32-unknown-unknown
+          archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
+          curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$archive.tar.gz" -o cli.tar.gz
+          echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  cli.tar.gz" | sha256sum -c -
+          tar xzf cli.tar.gz
+          mkdir -p site/assets
+          "$archive/wasm-bindgen" --target web --no-typescript --out-dir site target/wasm32-unknown-unknown/release/firefly.wasm
+          cp web/index.html web/stage.css LICENSE NOTICE site/
+          cp assets/{流萤3.0.pmx,萨姆变身器.pmx,武器.pmx,脸.png,头发.png,衣服.png,表情.png,武器.png,mc1.png,mc3.png,toon2.png,toon3.png,使用规则.txt} site/assets/
+          git rev-parse HEAD > site/revision.txt
+      - name: Verify WebGL, controls, photo export and browser log
+        run: |
+          sudo apt-get -o Acquire::Retries=2 -o Acquire::https::Timeout=15 -o Acquire::http::Timeout=15 update -qq
+          sudo apt-get install -y --no-install-recommends busybox fonts-noto-cjk
+          timeout 800 bash .github/browser.sh
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish verified site
+        id: deployment
+        uses: actions/deploy-pages@v4
+      - name: Verify live revision and WebAssembly response
+        env:
+          URL: ${{ steps.deployment.outputs.page_url }}
+        run: |
+          for attempt in {1..18}; do
+            if [[ "$(curl -fsS "${URL%/}/revision.txt?v=$GITHUB_SHA")" == "$GITHUB_SHA" ]]; then
+              curl -fsSI "$URL"
+              curl -fsSI "${URL%/}/firefly_bg.wasm" | grep -i 'content-type: application/wasm'
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1

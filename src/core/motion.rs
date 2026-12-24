@@ -219,9 +219,15 @@ impl Motion {
         p.local[15].q = Quat::from_rotation_y(
             0.024 * sway - 0.051 * idle_weight + 0.095 * (wave + shy) + 0.045 * hold,
         ) * Quat::from_rotation_z(-twist * 0.62 + 0.036 * osc(0.96, 1.).cos());
+        let bearing = cam.truncate().normalize_or_zero();
+        let attention = if self.eyes.look {
+            smooth((0.52 - bearing.y) * 1.9) * bearing.x * (0.18 - 0.078 * bearing.x) * (1. - spin)
+        } else {
+            0.
+        };
         p.local[15].q *= Quat::from_euler(
             EulerRot::ZXY,
-            self.gaze.x * 0.17 + 0.16 * stars,
+            self.gaze.x * 0.17 + 0.16 * stars + attention,
             -self.gaze.y * 0.105 - 0.115 * dip + 0.206 * stars - joy * 0.123 - 0.08 * heart,
             0.12 * blush - 0.19 * thought + 0.08 * dip,
         );
