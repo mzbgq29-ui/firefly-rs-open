@@ -14,7 +14,7 @@
 - **背面**　银发与青绿发尾保留原始手绘纹理。打开「舞台」切换微风，观察发束、蝴蝶结与裙褶。
 - **动作**　14 个动作可选。试试天台拢发、清风拂发、变身启动和格拉默挥斩。按 Z 隐藏界面，按 S 导出不含 HUD 的 PNG。
 
-[环绕与动作短片](https://github.com/mzbgq29-ui/firefly-rs-open/releases) 随本次桌面构建发布。影片为无声演示，玩家参考帧仅在开发阶段用于本地对照。
+[环绕与动作短片](https://github.com/mzbgq29-ui/firefly-rs-open/releases) 由 Studio 工作流单独发布。影片为无声演示，玩家参考帧仅在开发阶段用于本地对照。
 
 ## 从公开构建开始
 
@@ -165,9 +165,18 @@ python3 -m http.server 8080
 
 ## 云端构建与验收
 
+本仓库同时承载运行源码、展示资源、桌面发行和网页部署。常规推送会触发前两项。手动审图不依赖其他仓库、个人令牌或预先编译的程序。
+
+| 工作流 | 操作与产物 |
+| --- | --- |
+| [三端编译](.github/workflows/ci.yml) | 生成 Linux、Windows、macOS Universal 和 WebAssembly 包，审计 `build-<run-id>` 中的文件 |
+| [在线体验](.github/workflows/deploy-pages.yml) | 编译、实测 WebGL 2，部署 Pages 并验证线上提交与 WASM 响应 |
+| [渲染验收](.github/workflows/studio.yml) | 在 Actions 中选择 **Studio captures and action films → Run workflow**。默认输出 17 张静帧、四张浏览器截图、11 组动作分镜、6 秒环绕视频和 39 秒动作短片，保存到 `studio-<run-id>`。勾选 `stills_only` 只出静帧和动作分镜 |
+
+
 [Pages 工作流](.github/workflows/deploy-pages.yml) 在主分支更新时编译 Rust WebAssembly，在 Chromium 中验证 WebGL 2 与互动控件，再发布静态站点。
 
-公开 CI 对三种原生平台执行格式、Clippy、单元测试及 Release 编译，对 `wasm32-unknown-unknown` 执行 Clippy 和 Release 编译，再由 wasm-bindgen 生成浏览器绑定。仓库无需访问任何私有模型、下载凭据或远程模型地址。公开 CI 通过 `cargo test --locked -- --include-ignored` 同时执行模型集成测试。请勿提交未经授权的模型、贴图或游戏参考帧。
+公开 CI 对三种原生平台执行格式、Clippy、单元测试及 Release 编译，对 `wasm32-unknown-unknown` 执行 Clippy 和 Release 编译，再由 wasm-bindgen 生成浏览器绑定。仓库无需访问任何私有模型、下载凭据或远程模型地址。公开 CI 同时执行模型集成测试。请勿提交未经授权的模型、贴图或游戏参考帧。
 
 ## 署名与使用限制
 

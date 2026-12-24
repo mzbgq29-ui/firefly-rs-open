@@ -151,7 +151,6 @@ mod tests {
         assert!(core::pmx::Model::parse(b"PMX ").is_err())
     }
     #[test]
-    #[ignore = "requires locally licensed PMX assets"]
     fn weapon_in_frame_and_pause_keeps_pose() {
         use crate::core::live_app::{Live, Scene};
         let scene = Scene::load(native::models().unwrap(), 3, 2, 4).unwrap();
@@ -174,7 +173,6 @@ mod tests {
         assert_eq!(t, live.scene.motion.t);
     }
     #[test]
-    #[ignore = "requires locally licensed PMX assets"]
     fn exercise_assets() {
         let models = native::models().unwrap();
         assert_eq!(models[0].vertices.len(), 28407);
@@ -214,7 +212,6 @@ mod interaction_tests {
         )
     }
     #[test]
-    #[ignore = "requires locally licensed PMX assets"]
     fn whole_repertoire_is_finite() {
         let mut live = player();
         let mut vertices = vec![];
@@ -237,7 +234,6 @@ mod interaction_tests {
         }
     }
     #[test]
-    #[ignore = "requires locally licensed PMX assets"]
     fn taps_do_not_steal_drags_or_pinches() {
         let mut live = player();
         let size = vec2(960., 1200.);
@@ -260,7 +256,6 @@ mod interaction_tests {
         assert!(inputs.up(&mut live, 1, crown, 480., size).is_none());
     }
     #[test]
-    #[ignore = "requires locally licensed PMX assets"]
     fn loop_closes_after_360_ticks() {
         let mut l = player();
         l.advance(1. / 60., 0.8);
