@@ -78,7 +78,7 @@ impl Orbit {
             view,
             eye,
             focal: 0.5 / half.tan(),
-            vp: Mat4::perspective_rh_gl(half * 2., aspect, 0.25, 650.) * view,
+            vp: Mat4::perspective_rh_gl(half * 2., aspect, 1.5, 650.) * view,
         }
     }
 }

@@ -253,7 +253,14 @@ impl Renderer {
                 _ => (),
             }
             if pass == Pass::Solid {
-                g.stencil_func(gl::ALWAYS, i32::from(k == 5), 0xff);
+                let mask = i32::from(k == 5) | (i32::from(k == 15) << 1);
+                g.stencil_func(gl::ALWAYS, mask, 0xff);
+            } else if pass == Pass::Shell {
+                if k == 15 {
+                    g.stencil_func(gl::EQUAL, 0, 0x02);
+                } else {
+                    g.stencil_func(gl::ALWAYS, 0, 0);
+                }
             }
             if !matches!(pass, Pass::Depth | Pass::Hair | Pass::Surface) {
                 n.int(g, "overlay", i32::from(pass == Pass::Brow));
@@ -404,18 +411,19 @@ impl Renderer {
         g.stencil_op(gl::KEEP, gl::KEEP, gl::REPLACE);
 
         self.draw(scene, Pass::Solid);
-        g.disable(gl::STENCIL_TEST);
+        g.stencil_mask(0);
         g.enable(gl::POLYGON_OFFSET_FILL);
-        g.polygon_offset(1.5, 2.5);
+        g.polygon_offset(2.0, 4.0);
         self.draw(scene, Pass::Shell);
         g.disable(gl::POLYGON_OFFSET_FILL);
+        g.disable(gl::STENCIL_TEST);
         g.depth_mask(false);
         g.enable(gl::BLEND);
         g.blend_func(gl::SRC_ALPHA, gl::ONE_MINUS_SRC_ALPHA);
         // Restore the brow only on samples where a nearer lock of hair won depth.
         g.enable(gl::STENCIL_TEST);
         g.stencil_mask(0);
-        g.stencil_func(gl::EQUAL, 1, 0xff);
+        g.stencil_func(gl::EQUAL, 1, 0x01);
         g.depth_func(gl::GREATER);
         self.draw(scene, Pass::Brow);
         g.depth_func(gl::LESS);

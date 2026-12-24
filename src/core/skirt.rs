@@ -37,7 +37,7 @@ impl Contacts {
         local.x += side * (0.37 - side * local.x).max(0.) * influence;
         let flare = ((-local.z + 0.3) / 3.1).clamp(0., 1.);
         let radius = 1.7 + 1.09 * flare;
-        let shell_offset = 0.045 * local_n.y.max(0.);
+        let shell_offset = 0.06 * local_n.y.max(0.);
         let rear =
             (1.38 + 1.32 * flare) * (1. - (local.x / radius).powi(2)).max(0.).sqrt() + shell_offset;
         local.y += (rear - local.y).max(0.) * influence;

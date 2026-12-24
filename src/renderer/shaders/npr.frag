@@ -21,7 +21,7 @@ vec3 grade(vec3 c){
 float depthAt(sampler2D depthTex,vec2 px){
     ivec2 size=textureSize(depthTex,0);
     float z=texelFetch(depthTex,clamp(ivec2(px),ivec2(0),size-1),0).r;
-    return 1./mix(4.,1./650.,z);
+    return 1./mix(1./1.5,1./650.,z);
 }
 float projectedScale(){
     return float(textureSize(surfaceDepth,0).y)*focal*gl_FragCoord.w;
@@ -150,7 +150,7 @@ float innerLine(){
    }
    // Convert the local depth jump to an approximate distance with the projection derivative.
    float distanceToEye=1./gl_FragCoord.w;
-   float jump=(z-front)*distanceToEye*distanceToEye;
+   float jump=(z-front)*distanceToEye*distanceToEye/6.;
    return (1.-step(.999999,z))*smoothstep(.015+.00051*distanceToEye,.061+.00067*distanceToEye,jump);
 }
 vec3 hair(vec3 a,vec3 hp,vec3 v,float x,float vis){
