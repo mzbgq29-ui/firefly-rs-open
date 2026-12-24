@@ -1,8 +1,8 @@
 # 流萤 · 星穹档案
 
-[打开角色展示厅](https://mzbgq29-ui.github.io/firefly-rs-open/) · [下载原生程序和 Web 运行包](https://github.com/mzbgq29-ui/firefly-rs-open/releases) · [版权与借物声明](NOTICE)
+[打开角色展示厅](https://mzbgq29-ui.github.io/firefly-rs-open/) · [下载三端程序、Web 运行包与安卓 APK](https://github.com/mzbgq29-ui/firefly-rs-open/releases) · [版权与借物声明](NOTICE)
 
-流萤站在星穹舞台上，随着呼吸轻轻起伏。拖动镜头看银发和裙褶随风摆动，靠近面部观察眼神和眨眼。页面使用 WebGL 2，原生窗口使用 OpenGL 3.3 Core，两端共用 Rust 角色驱动和 GLSL 着色器。
+流萤站在星穹舞台上，随着呼吸轻轻起伏。拖动镜头看银发和裙褶随风摆动，靠近面部观察眼神和眨眼。页面使用 WebGL 2，桌面原生窗口使用 OpenGL 3.3 Core，安卓端使用纯 Rust 原生 OpenGL ES 3.0（ARM64 APK），多端共用同一套 Rust 角色驱动和 GLSL 着色器。
 
 **非商业同人学习与实时渲染展示**。角色模型及贴图 © miHoYo / HoYoverse，模型编辑神帝宇。维护者已确认此项目的展示及分发授权，该授权不向访客转授。原始配布规则见[使用规则](assets/使用规则.txt)。
 
@@ -73,6 +73,7 @@ cargo build --release --locked
 [渲染器](src/renderer/draw_gl.rs) 共用单模型静态索引与动态顶点缓冲。单次打包蒙皮、焊接描边法线和柔化面部法线。相机空间深度差用于窄轮廓光，发束深度用于刘海阴影，色阶按材质与舞台调节。HDR 场景经过 MSAA 解析、电影滤波、辉光和 sRGB 编码。暂停时复用角色顶点，光源与姿态不变时复用光源阴影。
 
 - [三端构建](.github/workflows/ci.yml) 执行格式、Clippy、单元与模型集成测试，发布 Linux、Windows、macOS Universal 和 Web 运行包。
+- [安卓 APK 构建](.github/workflows/android.yml) 通过 Android NDK 交叉编译纯 Rust `aarch64-linux-android` OpenGL ES 3.0 引擎（`libfirefly.so`），打包星穹档案原生触控界面并签名发布 `firefly-Android-arm64.apk`。
 - [Pages 部署](.github/workflows/deploy-pages.yml) 在 Chromium 验证 WebGL 2、面板、拍照和纯净模式，再检查线上版本。
 - [Studio 验收](.github/workflows/studio.yml) 手动运行，输出 23 张静帧（含八个 1920×1080 方位）、五张浏览器截图和 6 秒环绕视频。只需要静帧时可勾选 `stills_only`。
 

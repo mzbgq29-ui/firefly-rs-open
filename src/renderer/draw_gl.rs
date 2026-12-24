@@ -26,6 +26,7 @@ pub struct Renderer {
     lighting: usize,
     key: Vec3,
     lock_view: Mat4,
+    present_size: (i32, i32),
 }
 /// A studio turntable rotates the character relative to the key and backdrop.
 /// Keep the stage upright at steep elevations, never letting the key dip below the floor.
@@ -214,13 +215,18 @@ impl Renderer {
             lighting: 0,
             key: Vec3::ZERO,
             lock_view: Mat4::ZERO,
+            present_size: size,
         })
+    }
+    pub fn set_present_size(&mut self, size: (i32, i32)) {
+        self.present_size = size;
     }
     /// # Safety
     /// The creating thread must keep this renderer’s GL context current throughout this call.
     pub unsafe fn resize(&mut self, size: (i32, i32), tier: usize) -> Result<()> {
         let new = Targets::create(&self.g, &self.caps, tier, size)?;
         std::mem::replace(&mut self.targets, new).delete(&self.g);
+        self.present_size = size;
         self.shadow_dirty = true;
         Ok(())
     }
@@ -478,7 +484,15 @@ impl Renderer {
         p.post.int(g, "radius", [0, 2, 1, 1, 0][t.tier]);
         g.draw_arrays(gl::TRIANGLES, 0, 3);
         if present {
-            blit(None)
+            let (pw, ph) = self.present_size;
+            g.bind_framebuffer(gl::READ_FRAMEBUFFER, Some(t.output));
+            g.bind_framebuffer(gl::DRAW_FRAMEBUFFER, None);
+            let filter = if (pw, ph) == (w, h) {
+                gl::NEAREST
+            } else {
+                gl::LINEAR
+            };
+            g.blit_framebuffer(0, 0, w, h, 0, 0, pw, ph, gl::COLOR_BUFFER_BIT, filter);
         }
         let error = g.get_error();
         ensure!(error == gl::NO_ERROR, "frame GL error {error:x}");

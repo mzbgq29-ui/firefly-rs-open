@@ -13,7 +13,7 @@ glam = {version = "0.29", features = ["bytemuck"]}
 bytemuck = {version = "1", features = ["derive"]}
 glow = "0.16"
 image = {version = "=0.25.5", default-features = false, features = ["png"]}
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+[target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
 glutin = { version = "0.32", default-features = false, features = ["egl", "glx", "x11", "wgl"] }
 glutin-winit = { version = "0.5", default-features = false, features = ["egl", "glx", "x11", "wgl"] }

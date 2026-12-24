@@ -8,6 +8,10 @@ pub struct Caps {
     auto: usize,
     #[cfg(target_arch = "wasm32")]
     web_formats: Vec<(u32, i32)>,
+    #[cfg(target_os = "android")]
+    es_float: bool,
+    #[cfg(target_os = "android")]
+    es_half: bool,
 }
 impl Caps {
     pub unsafe fn detect(
@@ -42,6 +46,16 @@ impl Caps {
                 }
             }
             pairs
+        };
+        #[cfg(target_os = "android")]
+        let (es_float, es_half) = {
+            let exts = g.supported_extensions();
+            let float = exts.iter().any(|s| s.ends_with("EXT_color_buffer_float"));
+            let half = float
+                || exts
+                    .iter()
+                    .any(|s| s.ends_with("EXT_color_buffer_half_float"));
+            (float, half)
         };
         let name = g.get_parameter_string(gl::RENDERER).to_lowercase();
         let limit = g
@@ -96,6 +110,10 @@ impl Caps {
             auto,
             #[cfg(target_arch = "wasm32")]
             web_formats,
+            #[cfg(target_os = "android")]
+            es_float,
+            #[cfg(target_os = "android")]
+            es_half,
         }
     }
 }
@@ -189,7 +207,9 @@ unsafe fn attach(
         0,
     );
     let status = g.check_framebuffer_status(gl::FRAMEBUFFER);
-    g.get_error() == gl::NO_ERROR && status == gl::FRAMEBUFFER_COMPLETE
+    let ok = g.get_error() == gl::NO_ERROR && status == gl::FRAMEBUFFER_COMPLETE;
+    while g.get_error() != gl::NO_ERROR {}
+    ok
 }
 impl Targets {
     pub unsafe fn create(
@@ -289,6 +309,12 @@ impl Targets {
                 if !caps.web_formats.contains(&(format, samples)) {
                     continue;
                 }
+                #[cfg(target_os = "android")]
+                if (format == gl::R11F_G11F_B10F && !caps.es_float)
+                    || (format == gl::RGBA16F && !caps.es_half)
+                {
+                    continue;
+                }
                 if tier == 4 && format != gl::RGBA8 {
                     continue;
                 }
@@ -309,7 +335,9 @@ impl Targets {
                     g.framebuffer_renderbuffer(gl::FRAMEBUFFER, point, gl::RENDERBUFFER, Some(b))
                 }
                 let status = g.check_framebuffer_status(gl::FRAMEBUFFER);
-                if g.get_error() == gl::NO_ERROR && status == gl::FRAMEBUFFER_COMPLETE {
+                let ok = g.get_error() == gl::NO_ERROR && status == gl::FRAMEBUFFER_COMPLETE;
+                while g.get_error() != gl::NO_ERROR {}
+                if ok {
                     eprintln!(
                         "{} {w}x{h} MSAA {samples} format 0x{format:x} shadow {map_size}",
                         QUALITY[tier]
