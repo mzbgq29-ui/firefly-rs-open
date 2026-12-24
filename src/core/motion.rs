@@ -464,12 +464,12 @@ impl Motion {
             // before a quarter-turn can pull the supporting knee inwards.
             let foot = Quat::from_rotation_z(heading);
             let pelvis = turn_step.yaw + 1.46 * turn;
-            let steer = (heading - pelvis).clamp(-0.27, 0.27);
+            let steer = (heading - pelvis).clamp(-0.165, 0.165);
             let sole = Quat::from_rotation_z(pelvis + steer);
             let bearing = if right {
                 -0.28 - 0.063 * stride
             } else {
-                -0.31 + 0.58 * stride
+                -0.31 + 0.58 * stride + 0.34 * spin
             };
             let orientation =
                 Quat::from_rotation_z(bearing * (1. - poised) + side * 0.193 * poised);

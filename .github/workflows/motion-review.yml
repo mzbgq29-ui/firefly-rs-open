@@ -34,8 +34,22 @@ jobs:
           sudo apt-get update -qq
           sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libegl1 libglx-mesa0 libx11-6 libxkbcommon-x11-0
           PREVIEW=true xvfb-run -a -s "-screen 0 960x1200x24" bash .github/perform.sh
+      - name: Make a compact contact sheet for each movement
+        run: |
+          unzip -q firefly-action-frames.zip -d sample
+          python3 -m pip install --quiet pillow
+          python3 - <<'PY'
+          from pathlib import Path
+          from PIL import Image
+          for name in sorted({f.stem.split('_')[0] for f in Path('sample').glob('*.png')}):
+              frames=sorted(Path('sample').glob(name+'_*.png'))
+              out=Image.new('RGB',(6*256,320*((len(frames)+5)//6)))
+              for i,f in enumerate(frames):
+                  out.paste(Image.open(f).resize((256,320),Image.Resampling.LANCZOS),(256*(i%6),320*(i//6)))
+              out.save(name+'.jpg',quality=92)
+          PY
       - uses: actions/upload-artifact@v4
         with:
           name: poses
-          path: firefly-action-frames.zip
+          path: '*.jpg'
           retention-days: 2
