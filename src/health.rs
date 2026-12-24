@@ -88,7 +88,7 @@ fn every_gesture_at_sixty_hz() {
                     for j in [117, 120, 123, 126, 129] {
                         let tip = |k: usize| at(k + 2) + 0.65 * (at(k + 2) - at(k + 1));
                         let gap = segments(at(i), tip(i), at(j), tip(j));
-                        note(9, 0.144 - gap, i);
+                        note(9, 0.144 - gap, i * 1000 + j);
                     }
                 }
             }
@@ -149,4 +149,27 @@ fn every_gesture_at_sixty_hz() {
         }
     }
     assert!(failures.is_empty(), "{}", failures.join("\n"));
+}
+
+#[test]
+fn rigid_mount_follows_the_wrist() {
+    let models = crate::native::models().unwrap();
+    let m = &models[0];
+    for g in [2, 4, 5, 10] {
+        let mut motion = Motion::new(m, FEELINGS[g], PROPS[g], g).unwrap();
+        let mut mount = None;
+        for tick in 0..(60. * DURATION[g]) as usize {
+            motion.tick(m, vec3(0., -58., 12.));
+            let hand = motion.pose.skin[31];
+            let prop = motion.attachment(m);
+            let rotation = hand.q.conjugate() * prop.q;
+            let origin = hand.q.conjugate() * (prop.t - hand.t);
+            let (q, t) = *mount.get_or_insert((rotation, origin));
+            assert!(
+                rotation.dot(q).abs() > 0.99999 && origin.distance(t) < 0.0001,
+                "{} tick={tick}",
+                GESTURES[g]
+            );
+        }
+    }
 }

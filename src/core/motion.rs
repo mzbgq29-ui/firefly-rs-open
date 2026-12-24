@@ -569,9 +569,9 @@ impl Motion {
                 aim = aim.lerp(vec3(0.635, -0.88, 0.075), cup);
                 palm = palm.lerp(Vec3::Z, cup);
             } else {
-                to += (vec3(1.89, -2.70, 12.30) - idle) * cup + vec3(-0.80, -1.12, 1.78) * lift;
+                to += (vec3(2.21, -2.57, 12.53) - idle) * cup + vec3(-0.66, -1.10, 1.985) * lift;
                 to += vec3(2.5, 4.58, -1.38) * release;
-                aim = aim.lerp(vec3(-0.38, -0.92, 0.19), cup);
+                aim = aim.lerp(vec3(-0.27, -0.94, 0.24), cup);
                 aim = aim.lerp(vec3(0.61, 0.52, -0.68), release);
                 palm = palm.lerp(Vec3::Z, cup - release.min(cup));
             }
