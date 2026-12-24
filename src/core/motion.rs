@@ -45,6 +45,8 @@ pub struct Motion {
     pub hand: bool,
     pub forearm: bool,
     springs: Springs,
+    wrists: [super::hand::Wrist; 2],
+    pub lantern: f32,
     pub goal: usize,
     pub breeze: usize,
     pub wind_travel: f32,
@@ -84,6 +86,8 @@ impl Motion {
             hand: true,
             forearm: true,
             springs: Springs::new(m),
+            wrists: Default::default(),
+            lantern: 0.,
             goal: gesture,
             breeze: 1,
             wind_travel: 0.,
@@ -117,7 +121,7 @@ impl Motion {
         self.mood = FEELINGS[i];
         self.eyes.face = 0;
         self.eyes.vowel = 0;
-        self.play(i, hold && !matches!(i, 1 | 5..=7 | 9 | 10 | 12 | 13));
+        self.play(i, hold && !matches!(i, 1 | 3 | 5..=7 | 9 | 10 | 12 | 13));
         if i == 8 {
             self.eyes.manual = self.t + 0.38
         }
@@ -168,13 +172,13 @@ impl Motion {
                 age(3),
                 &[
                     (0., 0.),
-                    (0.22, -0.085),
-                    (0.98, 1.),
-                    (1.44, 0.91),
-                    (2.11, 0.96),
-                    (2.8, 0.72),
+                    (0.22, -0.034),
+                    (1.44, 1.),
+                    (2.53, 0.96),
+                    (3.93, 0.),
                 ],
             );
+        let lookback = turn_weight * phrase(age(3), 0.64, 1.74, 2.42, 3.91);
         let idle_clock = if self.phase.is_some() {
             0.
         } else {
@@ -186,12 +190,26 @@ impl Motion {
         let brace = sidewind.brace;
         // Advection is integrated, so particles never reverse when the gust falls.
         self.wind_travel = (self.wind_travel + sidewind.force * 6.2 / 60.).rem_euclid(28.);
+        let reach_at = |delay: f32| {
+            roof * curve(
+                age(12) - delay,
+                &[
+                    (0., 0.),
+                    (0.35, 0.08),
+                    (1.35, 0.88),
+                    (1.88, 1.),
+                    (2.43, 0.94),
+                    (2.9, 0.83),
+                    (4.2, 0.),
+                ],
+            ) + auto_roof * phrase(idle_clock - delay, 14., 15.5, 16.5, 18.)
+        };
+        let reach = reach_at(0.);
+        self.lantern = reach_at(0.10).clamp(0., 1.);
         let brush_at = |delay: f32| {
             sidewind.hand(delay)
-                + roof * curve(age(12) - delay, BRUSH)
                 + wind * curve(age(13) - delay - 0.29, BRUSH)
                 + auto_wind * curve(idle_clock - 5.49 - delay, BRUSH)
-                + auto_roof * curve(idle_clock - 14. - delay, BRUSH)
         };
         let brush = brush_at(0.);
         let gust_at = wind * phrase(age(13), 0., 0.56, 2.16, 4.14)
@@ -208,7 +226,7 @@ impl Motion {
         let raise_prop = curve(
             age(2),
             &[
-                (0., 0.275),
+                (0., 0.43),
                 (0.44, 0.46),
                 (1.07, 1.02),
                 (1.5, 0.99),
@@ -218,7 +236,8 @@ impl Motion {
         );
         let hold = cradle * raise_prop + ignite + heart;
         let idle_weight =
-            (1. - wave - hold - guard - thought - spin - turn - stars - brush).clamp(0., 1.);
+            (1. - wave - hold - guard - thought - spin - turn - stars - brush - reach)
+                .clamp(0., 1.);
         let inhale = heart_weight * phrase(age(9), 0.46, 1.1, 1.58, 2.75);
         let gather = ignite * phrase(age(5), 0.08, 0.53, 0.78, 1.08);
         let explosion = ignite * phrase(age(5), 0.81, 1.17, 1.24, 1.97);
@@ -230,7 +249,7 @@ impl Motion {
             self.spin_start = None
         }
         let spread = turn_step.spread;
-        let root = Quat::from_rotation_z(turn_step.yaw);
+        let root = Quat::from_rotation_z(turn_step.yaw + 1.46 * turn);
         let support = turn_step.support;
         let (mut joy, mut blush, mut gust, mut direction) = (0., 0., 0., 0.);
         if let Some((hit, when, dir)) = self.reaction {
@@ -253,7 +272,8 @@ impl Motion {
                 self.reaction = None;
             }
         }
-        self.pulse = (joy
+        self.pulse = (self.lantern * 0.08
+            + joy
             + explosion
             + 0.32 * charge.max(0.)
             + sword * phrase(age(10), 1., 1.22, 1.39, 1.94)
@@ -273,7 +293,12 @@ impl Motion {
             );
         self.eyes.closure =
             heart_weight * phrase(age(9), 0.71, 1.17, 1.98, 2.89) + 0.95 * gather + sidewind.squint;
-        self.eyes.affection = heart + brush * 0.84 + sidewind.smile * 0.84 + wave * 0.52;
+        self.eyes.affection = reach * 0.69
+            + lookback * 0.78
+            + heart
+            + brush * 0.84
+            + sidewind.smile * 0.84
+            + wave * 0.52;
         self.eyes.smile = (joy
             + wave * 0.23
             + blush * 0.29
@@ -292,10 +317,10 @@ impl Motion {
         let osc = |rate: f32, harmonic: f32| self.phase.map_or(rate * t, |p| p * harmonic);
         let breath = osc(1.93, 2.).sin();
         let sway = osc(1.35, 1.).sin();
-        let twist = turn * (0.57 + 0.19 * sway) + guard * 0.34 + sword * 0.25 - slash * 1.08
+        let twist = turn * 0.475 + guard * 0.16 - sword * 0.45 + slash * 0.93 - 0.29 * reach
             + gather * 0.24
             - charge * 0.58
-            - 0.32 * brush
+            - 0.26 * brush
             - 0.16 * gust_at
             - 0.29 * brace
             + 0.14 * sidewind.glance
@@ -310,19 +335,21 @@ impl Motion {
             + 0.18 * wave
             + 0.16 * brace
             + 0.29 * lunge
-            + 0.23 * support;
-        let sink = 0.087
-            + 0.018 * breath
-            + 0.094 * guard
-            + 0.37 * lunge
-            + 0.116 * brace
-            + 0.047 * sidewind.force
-            + 0.203 * spread
-            + 0.12 * support.abs()
-            + 0.092 * gather;
+            + 0.087 * support
+            - 0.13 * turn
+            - 0.13 * reach;
+        let sink = 0.065
+            + 0.012 * breath
+            + 0.08 * guard
+            + 0.122 * lunge * sword
+            + 0.06 * brace
+            + 0.018 * sidewind.force
+            - 0.059 * spread
+            + 0.016 * support.abs()
+            + 0.039 * gather;
         // Pelvis circles the supporting ankle, with upper torso counter-rotation.
         p.local[2].q = root;
-        p.local[2].t = root * vec3(shift, -0.44 * lunge + 0.13 * gather + 0.084 * brace, -sink);
+        p.local[2].t = root * vec3(shift, -0.64 * lunge + 0.13 * gather + 0.084 * brace, -sink);
         p.local[13].q = Quat::from_euler(
             EulerRot::ZXY,
             0.17 * twist - 0.112 * idle_weight,
@@ -337,11 +364,11 @@ impl Motion {
             twist * 0.58,
             0.021 * breath + 0.034 * guard + 0.029 * brace - 0.046 * stars - 0.032 * inhale
                 + 0.046 * charge,
-            0.035 * brush + 0.024 * wave - 0.093 * brace,
+            -0.099 * brush + 0.045 * wave - 0.093 * brace,
         );
         p.local[14].q = Quat::from_euler(
             EulerRot::ZXY,
-            -0.21 * twist + 0.33 * turn_step.lead + 0.062 * idle_weight,
+            -0.21 * twist + 0.33 * turn_step.lead - 0.47 * lookback + 0.062 * idle_weight,
             0.022 * breath + 0.051 * shy - 0.044 * alert + 0.048 * heart - 0.061 * inhale,
             -0.045 * brush - 0.031 * brace,
         );
@@ -366,7 +393,9 @@ impl Motion {
         };
         p.local[15].q *= Quat::from_euler(
             EulerRot::ZXY,
-            self.gaze.x * 0.17 + 0.16 * stars + attention + 0.137 * sidewind.glance - 0.092 * brace,
+            self.gaze.x * 0.17 + 0.16 * stars + attention - 0.79 * lookback - 0.125 * reach
+                + 0.137 * sidewind.glance
+                - 0.092 * brace,
             self.gaze.y * 0.103 - 0.064 * sidewind.smile - 0.20 * stars
                 + joy * 0.114
                 + 0.078 * heart
@@ -378,7 +407,11 @@ impl Motion {
         );
         for (joint, side) in [(17, -1.), (35, 1.)] {
             let lead = if side < 0. {
-                wave_at(-0.092) + brush_at(-0.096) + thought + 0.49 * charge
+                wave_at(-0.092)
+                    + brush_at(-0.096)
+                    + 0.53 * reach_at(-0.07)
+                    + thought
+                    + 0.49 * charge
             } else {
                 0.24 * gust_at
             };
@@ -399,33 +432,48 @@ impl Motion {
 
         for (goal, side) in [(6, -1.), (9, 1.)] {
             let right = side < 0.;
-            let (heading, raise) = turn_step.foot(right);
+            let (mut heading, mut raise) = turn_step.foot(right);
+            let step = if right {
+                phrase(age(3), 0.21, 0.86, 2.94, 3.86)
+            } else {
+                phrase(age(3), 0.72, 1.43, 2.57, 3.14)
+            };
+            heading += turn_weight * step * 1.46;
+            raise += turn_weight * step * (1. - step) * 4.;
             let from = m.bones[goal].p;
             let pivot = m.bones[2].p.with_z(0.);
             let stance = if right {
-                vec3(-0.39 - 0.27 * stride, -0.10 + 0.38 * stride, 0.)
+                vec3(-0.39 - 0.22 * stride, -0.10 + 0.30 * stride, 0.)
             } else {
-                vec3(0.34 + 0.73 * stride, -0.63 - 1.23 * stride, 0.)
+                vec3(
+                    0.34 + 0.27 * stride,
+                    -0.63 - (0.78 + 0.78 * sword) * stride,
+                    0.,
+                )
             };
+            let poised = (spread + turn.max(0.)).min(1.);
+            let stance = stance.lerp(vec3(side * 0.07, -0.38, 0.), poised * 0.81);
             let f = if right { 0. } else { stride };
             let arc = 4. * f * (1. - f);
             let heel = if right {
-                0.075 * brace.max(0.) + 0.089 * lunge
+                0.055 * brace.max(0.) + 0.028 * lunge
             } else {
                 0.
             };
             let foot = Quat::from_rotation_z(heading);
-            let orientation = Quat::from_rotation_z(if right {
-                -0.28 - 0.1 * stride
+            let bearing = if right {
+                -0.28 - 0.063 * stride
             } else {
-                -0.31 + 0.32 * stride
-            });
-            let angle = Quat::from_rotation_x(0.072 * raise + 0.064 * arc + heel);
+                -0.31 + 0.58 * stride
+            };
+            let orientation =
+                Quat::from_rotation_z(bearing * (1. - poised) + side * 0.146 * poised);
+            let angle = Quat::from_rotation_x(0.021 * raise + 0.033 * arc + heel);
             let toe = m.bones[goal + 1].p - from;
             let toe_roll = orientation * (toe - angle * toe);
             let position = from
                 + stance
-                + vec3(-side * 0.49 * raise, 0., 0.38 * raise + 0.32 * arc)
+                + vec3(-side * 0.19 * raise, 0., 0.081 * raise + 0.129 * arc)
                 + toe_roll;
             p.local[goal].t = pivot + foot * (position - pivot) - from;
             p.local[goal].q = foot * orientation * angle;
@@ -447,160 +495,169 @@ impl Motion {
                 -0.39 - 0.13 * breath,
                 11.65 + 0.08 * breath,
             );
-            let raising = if side < 0. { wave } else { 0. };
-            let raised = vec3(
-                -2.96 + 0.21 * osc(5.8, 6.).sin(),
-                -2.62,
-                17.66 + 0.1 * breath,
-            );
-            let cupped = vec3(side * 1.55, -2.85, 14.13 + 0.09 * breath);
-            let ready = if side < 0. {
-                vec3(-3.91, -3.16, 12.92)
+            let right = side < 0.;
+            let chest = p.skin[12].q;
+            let raising = if right { wave } else { 0. };
+            let lilt = (osc(5.36, 6.) - 0.72).cos();
+            let arm_wave = wave_at(0.08);
+            let brush_height = brush_at(0.038);
+            let hand_beat = brush_at(0.14);
+            let cup = cradle + ignite;
+            let dance = spin * phrase(age(6), 0.02, 0.62, 2.08, 2.94);
+            let balance = if right {
+                0.
             } else {
-                vec3(3.7, -0.73, 12.05)
+                (wave + brush + turn + reach).clamp(0., 1.)
             };
-            let mut to =
-                idle + (raised - idle) * raising + (cupped - idle) * hold + (ready - idle) * guard;
-            to += vec3(-side * 0.455, -0.57, 1.66 + side * 0.136) * heart;
-            to += vec3(0., -0.22 * glance, 0.35 * glance) * cradle;
-            to += vec3(side * 1.64, -0.56, 1.64 + 0.63 * side * turn_step.lead)
-                * spin
-                * phrase(age(6), 0.02, 0.64, 2.13, 2.94);
-
-            to += vec3(-side * 0.39, -0.57, 0.62) * stars;
-            let draw_arc = if side < 0. {
-                wave * (1. - wave).max(0.)
+            let mut to = idle;
+            let mut aim = vec3(side * 0.26, -0.14, -1.);
+            let mut palm = vec3(-side, -0.16, -0.08);
+            // Interpolate independent gesture goals around the rest pose.
+            // Four control points avoid a straight path through the cheek.
+            if right {
+                to += (vec3(-2.91 + 0.22 * lilt, -2.48, 17.18 + 0.11 * breath) - idle) * raising;
+                to += vec3(-2.1, -5.38, 0.84) * raising * (1. - raising);
+                aim = aim.lerp(vec3(0.39 * lilt + 0.16, -0.24, 0.93), arm_wave);
+                palm = palm.lerp(vec3(0.33, -0.97, -0.05), arm_wave);
+                let lift = brush_height;
+                to += (vec3(-1.83, -1.57, 17.59) - idle) * lift
+                    + vec3(-2.2, -6.4, 0.95) * lift * (1. - lift);
+                aim = aim.lerp(vec3(0.23, 0.056, 1.), hand_beat);
+                palm = palm.lerp(vec3(1., 0.21, -0.12), hand_beat);
+                to += (vec3(-1.69, -2.15, 16.47) - idle) * thought;
+                aim = aim.lerp(vec3(0.35, 0.11, 0.91), thought);
+                to += (vec3(-2.29, -4.82, 15.88 + 0.32 * breath) - idle) * reach;
+                to += vec3(-0.67, -0.82, 0.33) * reach * (1. - reach);
+                aim = aim.lerp(vec3(-0.22, -0.89, 0.39), reach_at(0.1));
+                palm = palm.lerp(Vec3::Z, reach_at(0.086));
+            } else {
+                to += (vec3(2.62, -1.39, 11.67) - idle) * (brush + wave);
+                to += (vec3(1.83, -2.94, 13.14) - idle) * (turn + reach + thought);
+                aim = aim.lerp(vec3(-0.35, -0.26, -0.86), balance);
+                aim = aim.lerp(vec3(-0.93, -0.26, -0.21), turn + reach + thought);
+                palm = palm.lerp(Vec3::Y, turn + reach + thought);
+            }
+            // Layer the hands in front of the bow. Separate them in depth and height.
+            to += (vec3(side * 1.44, -3.55 + 0.24 * side, 15.41 + 0.27 * side) - idle) * heart;
+            to += (vec3(side * 1.23, -2.97 + 0.29 * side, 12.8 + 0.28 * side) - idle) * stars;
+            aim = aim.lerp(vec3(-side * 0.93, -0.16, 0.43), heart);
+            aim = aim.lerp(vec3(-side * 0.92, -0.11, -0.26), stars.max(0.));
+            palm = palm.lerp(Vec3::Y, heart + stars.max(0.));
+            if right {
+                to += (vec3(-1.79, -2.98, 13.59) - idle) * dance;
+                aim = aim.lerp(vec3(0.88, -0.37, 0.18), dance);
+                palm = palm.lerp(Vec3::Z, dance);
+            } else {
+                to += (vec3(4.88, -2.12, 14.71 + 0.44 * turn_step.lead) - idle) * dance;
+                aim = aim.lerp(vec3(0.91, -0.33, -0.28), dance);
+                palm = palm.lerp(Vec3::NEG_Z, dance);
+            }
+            // The right thenar pad carries the device throughout. The left hand
+            // follows the outer wing instead of crossing the central shell.
+            let lift = cradle * raise_prop + ignite;
+            let release = charge.max(0.);
+            if right {
+                to += (vec3(-1.56, -2.94, 12.38) - idle) * cup
+                    + vec3(0.83, -0.76, 1.82 + 0.106 * breath) * lift;
+                to += vec3(-0.84, -0.21, 5.57) * release + vec3(-0.24, 0.21, -0.42) * gather;
+                aim = aim.lerp(vec3(0.41, -0.96, 0.065), cup);
+                palm = palm.lerp(Vec3::Z, cup);
+            } else {
+                to += (vec3(2.37, -2.31, 12.34) - idle) * cup + vec3(-0.98, -1.24, 1.91) * lift;
+                to += vec3(2.5, 4.58, -1.38) * release;
+                aim = aim.lerp(vec3(-0.38, -0.92, 0.19), cup);
+                aim = aim.lerp(vec3(0.61, 0.52, -0.68), release);
+                palm = palm.lerp(Vec3::Z, cup - release.min(cup));
+            }
+            let sweep = slash.clamp(0., 1.);
+            let load = (-slash / 0.29).clamp(0., 1.);
+            let mut blade = None;
+            if right {
+                to += (vec3(-3.24, -4.08, 14.23) - idle) * guard + vec3(-0.68, 0.51, 2.51) * load;
+                to += vec3(3.38, -0.95, -0.65) * sweep
+                    + vec3(0.14, -0.85, 1.) * (4. * sweep * (1. - sweep));
+                if guard > 0.001 {
+                    let cut = vec3(
+                        -0.72 + 1.51 * sweep,
+                        -0.46,
+                        0.79 - 0.71 * sweep + 0.19 * load,
+                    );
+                    blade = Some(chest * cut);
+                }
+            } else {
+                to += (vec3(3.86, 0.56, 12.86) - idle) * guard + vec3(0.72, 0.79, 1.4) * sweep;
+                aim = aim.lerp(vec3(0.35, 0.21, -0.87), guard);
+            }
+            let mut target = p.skin[12].point(to);
+            if right {
+                let tuck = sidewind.tuck + 0.6 * gust_at;
+                let temple = p.skin[15].point(vec3(
+                    -1.69 - 0.08 * tuck,
+                    -1.05 - 0.18 * sidewind.force,
+                    17.62 + 0.26 * sidewind.force,
+                ));
+                target = target.lerp(temple, ease((brush_height - 0.58) / 0.38));
+            } else {
+                let press = sidewind.skirt.max(brush);
+                let edge = p.skin[13].point(vec3(
+                    2.75 + 0.19 * sidewind.force,
+                    -1.31,
+                    11.59 + 0.15 * sidewind.force,
+                ));
+                target = target.lerp(edge, press);
+            }
+            let high = if right {
+                (raising + brush + thought).min(1.)
             } else {
                 0.
             };
-            to += vec3(-2.38, -3.42, 0.84) * draw_arc;
-            if side < 0. {
-                to += (vec3(-1.26, -1.72, 16.85) - idle) * thought;
-                let lift = brush_at(0.032);
-                let tuck = curve(
-                    age(12),
-                    &[(0., 0.), (1.18, 0.), (1.99, 1.), (3.37, 0.18), (4., 0.)],
-                ) * roof;
-                let touch = vec3(
-                    -1.31 - 0.14 * tuck,
-                    -1.71 + 0.36 * tuck,
-                    17.47 + 0.37 * tuck,
-                );
-                to += (touch - idle) * lift + vec3(-2.43, -3.7, 0.8) * (lift * (1. - lift));
-                to += vec3(0.48, -1.32, 4.35) * charge + vec3(0.04, 0.32, 0.45) * gather;
-                to += vec3(-0.35, -0.12, 1.34) * sword + vec3(2.98, -1.32, -1.39) * slash;
+            let out = if right {
+                1.04 + 0.37 * guard - 0.31 * brush
             } else {
-                to += vec3(-0.98, -1.68, 1.14) * thought;
-                to += vec3(-0.64, -0.94, -0.13) * brush;
-                to += vec3(2.26, 2.91, -1.78) * charge;
-                to += vec3(0.4, 1.36, 0.87) * slash;
-            }
-            to += vec3(side * 0.14, 0.24, 0.31) * stars;
-            let mut target = p.skin[12].point(to);
-            // Resolve the last approach in head space even when the cursor turns the head.
-            if side < 0. {
-                let gust = gust_at.clamp(0., 1.);
-                let touch = p.skin[15].point(vec3(
-                    -1.49 + 0.30 * gust,
-                    -1.23 - 0.51 * gust,
-                    17.74 + 0.59 * gust,
-                ));
-                let shelter = p.skin[15].point(vec3(
-                    -1.32 - 0.15 * sidewind.tuck,
-                    -1.68 + 0.46 * sidewind.tuck,
-                    18.07 - 0.26 * sidewind.tuck + 0.089 * sidewind.force,
-                ));
-                let temple = touch.lerp(shelter, swept);
-                target = target.lerp(temple, ease((brush - 0.52) / 0.46) * (0.88 + 0.12 * swept));
-            }
-            if side > 0. && sidewind.skirt > 0. {
-                let edge = p.skin[13].point(vec3(
-                    2.68 + 0.17 * sidewind.force,
-                    -1.16,
-                    11.49 + 0.18 * sidewind.force,
-                ));
-                target = target.lerp(edge, sidewind.skirt);
-            }
-            let pole = p.skin[12].q
+                1.08 + 0.81 * release
+            };
+            let pole = chest
                 * vec3(
-                    side * (0.8 + 0.48 * raising - 0.89 * (idle_weight + stars)
-                        + 0.25 * sidewind.skirt),
-                    0.85,
-                    -1.65 * (hold + raising + guard + thought + brush) - 0.22,
+                    side * out,
+                    0.63 - 0.86 * high,
+                    -0.38 - 2.61 * high - 1.71 * (cup + heart + reach + guard + stars + dance),
                 );
             let lower = ik::solve(m, p, [arm, elbow, wrist], target, pole);
-            let rest = (m.bones[finger].p - m.bones[wrist].p).normalize();
-            let mut aim = lower * rest;
-            let chest = p.skin[12].q;
-            let delayed = if side < 0. { wave_at(0.117) } else { 0. };
-            let lilt = (osc(5.8, 6.) - 0.77).cos();
-            let hand_beat = brush_at(0.143);
-            aim = aim.lerp(chest * vec3(0.47 * lilt, -0.116, 1.), delayed);
-            aim = aim.lerp(chest * vec3(-side * 0.74, -0.48, 0.62), hold);
-            aim = aim.lerp(
-                chest * vec3(-side * 0.94, 0.019, 0.59 + side * 0.135),
-                heart,
+            let q = self.wrists[usize::from(!right)].solve(
+                m,
+                p,
+                wrist,
+                lower,
+                super::hand::Intent {
+                    forward: chest * aim,
+                    palm: chest * palm,
+                    blade,
+                },
             );
-            aim = aim.lerp(chest * vec3(side * 0.49, -0.16, -0.95), idle_weight);
-            if side < 0. {
-                aim = aim.lerp(chest * vec3(0.31, 0.22, 0.91), thought);
-                aim = aim.lerp(
-                    chest * vec3(0.27 + 0.31 * gust_at, 0.29, 0.97 - 0.26 * gust_at),
-                    hand_beat,
-                );
-                aim = aim.lerp(chest * vec3(0.31, -0.83, 0.64), charge.max(0.));
-            } else {
-                aim = aim.lerp(chest * vec3(-0.25, -0.29, -0.91), hand_beat);
-                aim = aim.lerp(chest * vec3(0.68, 0.14, -0.77), charge.max(0.));
-            }
-            if side < 0. {
-                let sweep = p.skin[15].q
-                    * vec3(
-                        0.465 - 0.31 * sidewind.tuck,
-                        0.21 - 0.087 * sidewind.tuck,
-                        0.91,
-                    );
-                aim = aim.lerp(sweep, sidewind.hand(0.14));
-            } else {
-                aim = aim.lerp(p.skin[13].q * vec3(-0.21, -0.20, -0.93), sidewind.skirt);
-            }
-            let roll = side
-                * (-0.13 * idle_weight
-                    + 0.125 * heart
-                    + 0.13 * delayed * lilt
-                    + 0.092 * hand_beat
-                    + 0.097 * sidewind.tuck);
-            let palm_turn = if side < 0. {
-                hand_beat * (1.56 + 0.31 * gust_at)
-            } else {
-                0.51 * hand_beat + 0.32 * sidewind.skirt
-            };
-            let q = Quat::from_axis_angle(aim.try_normalize().unwrap_or(Vec3::Z), palm_turn)
-                * Quat::from_axis_angle(root * Vec3::Z, roll)
-                * Quat::from_rotation_arc(
-                    (lower * rest).normalize(),
-                    aim.try_normalize().unwrap_or(lower * rest),
-                )
-                * lower;
-            p.local[wrist].q = lower.conjugate() * q;
-            // The two wrist streamers hang under gravity even while the palm turns up.
-            if wrist == 31 {
+            if right {
                 for chain in [554, 562] {
-                    let rest = m.bones[chain + 7].p - m.bones[chain].p;
+                    let tail = m.bones[chain + 7].p - m.bones[chain].p;
                     let hang = root
-                        * vec3(-0.21 - 0.19 * spread, 0.13 + 0.32 * explosion, -1.).normalize();
-                    let swing = Quat::from_rotation_arc((q * rest).normalize(), hang);
-                    p.local[chain].q = q.conjugate() * swing * q;
+                        * vec3(
+                            -0.19 - 0.26 * spread + 0.15 * sidewind.force,
+                            0.17 + 0.33 * explosion,
+                            -1.,
+                        )
+                        .normalize();
+                    // Compute in a fixed bind frame so passing straight up cannot
+                    // reverse the shortest rotation of a dangling streamer.
+                    p.local[chain].q =
+                        q.conjugate() * Quat::from_rotation_arc(tail.normalize(), hang);
                 }
             }
             let flex = if side < 0. { wave_at(0.15) } else { 0. };
             let caress = brush_at(0.18);
-            let curl = 0.137 + 0.133 * idle_weight + 0.09 * hold + 0.046 * heart + 0.198 * caress
+            let curl = 0.16 + 0.11 * idle_weight + 0.025 * hold + 0.04 * heart + 0.139 * caress
                 - 0.083 * sidewind.hand(0.18)
-                - 0.096 * flex
+                + 0.038 * flex
                 + 0.018 * breath;
             let grip = if side < 0. {
-                0.79 * guard + 0.31 * charge.max(0.)
+                0.95 * guard + 0.025 * charge.max(0.)
             } else {
                 0.07 * guard
             };
@@ -610,9 +667,10 @@ impl Motion {
                 side,
                 curl,
                 grip,
-                0.38 * caress + 0.43 * flex + 0.45 * explosion,
+                0.14 * caress - 0.15 * flex + 0.16 * reach,
             );
         }
+        p.fk(m);
         self.eyes.step(m, p, t, cam, &self.emotions, self.phase);
         self.springs.step(
             m,
@@ -630,7 +688,9 @@ impl Motion {
             },
         );
         p.fk(m);
-        self.burst = if charge > 0.04 {
+        self.burst = if self.lantern > 0.01 {
+            p.joint(m, 86) + vec3(0.12 * (age(12) * 3.).cos(), -0.17, 0.84 + 0.11 * breath)
+        } else if charge > 0.04 {
             p.joint(m, 86) + p.skin[12].q * vec3(0., -0.32, 0.37)
         } else if joy > 0. {
             p.joint(m, 15) + Vec3::Z * 1.9
@@ -642,31 +702,6 @@ impl Motion {
         self.t += 1. / 60.;
     }
     pub fn attachment(&self, m: &Model) -> Transform {
-        let p = &self.pose;
-        let palm = p.joint(m, 86).lerp(p.joint(m, 31), 0.2);
-        if self.prop == 1 {
-            let q = p.skin[12].q * Quat::from_rotation_z(0.04) * Quat::from_rotation_x(0.375);
-            let reach = self.weights[5] * curve(self.t - self.clocks[5], ATTACK).clamp(0., 1.);
-            let together = 1. - ease((palm.distance(p.joint(m, 117)) - 1.22) / 2.25);
-            let pos = palm.lerp(p.joint(m, 117), 0.5 * (1. - reach) * together)
-                + p.skin[12].q
-                    * vec3(
-                        0.18 * reach,
-                        -0.27 + 0.42 * together - 0.53 * reach,
-                        0.23 + 0.66 * together - 0.05 * reach,
-                    );
-            Transform {
-                q,
-                t: pos - q * vec3(0., 0., 3.1),
-            }
-        } else {
-            let u = curve(self.t - self.clocks[10] - 0.115, SLASH);
-            let angle = -0.505 + self.weights[10] * (-0.458 + 2.02 * u);
-            let q = p.skin[12].q * Quat::from_rotation_y(angle) * Quat::from_rotation_z(0.18);
-            Transform {
-                q,
-                t: palm - q * vec3(-0.21, -0.015, 2.31),
-            }
-        }
+        super::hand::attachment(&self.pose, m, self.prop)
     }
 }

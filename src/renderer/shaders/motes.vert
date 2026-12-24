@@ -1,6 +1,6 @@
 uniform int environment;
 uniform mat4 vp;
-uniform vec3 burst;uniform float pulse,wind,travel;
+uniform vec3 burst;uniform float pulse,wind,travel,lantern;
 uniform float time;
 uniform vec2 resolution;
 out vec2 xy;
@@ -22,7 +22,13 @@ void main(){
  if(environment==0){glowColor=mix(vec3(.65,.74,1.),vec3(1.15,.94,.71),random1(i))*.53;gl_Position.xy-=1.32*xy*s/resolution*gl_Position.w;}
  glowColor*=1.-smoothstep(11.,13.9,abs(p.x));
  if(environment==1)glowColor*=vec3(1.5,.65,.34);
- if(i>172.){
+ if(lantern>.001&&i>172.){
+   float r=(i-172.)/68.;
+   vec3 d=vec3(.28*cos(t),.24*sin(t),.18*sin(1.21*t));
+   gl_Position=vp*vec4(burst+d*r+vec3(-2.8,0.,1.9)*(1.-lantern),1.);
+   gl_Position.xy+=xy*resolution.y*mix(.031,.004,r)/resolution*gl_Position.w;
+   glowColor=vec3(.33,1.65,1.36)*lantern*(1.-r)*.43;
+ }else if(i>172.){
    float r=fract(time*.85+random1(i));
    vec3 dir=normalize(vec3(cos(i*2.4),sin(i*2.4),random1(i+.3)*2.-.42));
    gl_Position=vp*vec4(burst+dir*(.35+3.25*r),1.);

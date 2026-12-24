@@ -1,6 +1,7 @@
 pub mod body;
 pub mod choreography;
 pub mod geom;
+pub mod hand;
 pub mod ik;
 pub mod interaction;
 pub mod live_app;

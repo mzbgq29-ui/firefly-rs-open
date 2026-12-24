@@ -71,6 +71,13 @@ impl Springs {
         self.ready = true;
         self.last = head;
         self.speed = speed;
+        // Drape is inherited from the rib cage, not the lifting clavicle.
+        // Release the authored outward fan gradually over the first links.
+        for start in [312, 326] {
+            let parent = m.bones[start].parent;
+            let stable = p.skin[2].q.slerp(p.skin[12].q, 0.39);
+            p.local[start].q = p.skin[parent].q.conjugate() * stable;
+        }
         for s in &mut self.strands {
             let f = cycle.map_or(t * 2.3, |a| 2. * a) + s.phase;
             let wind = vec2(
@@ -87,9 +94,19 @@ impl Springs {
                 + vec2(0.025, -0.033 * side) * gust)
                 * s.gain;
             // Counter the outward fan of the authored shoulder ribbons in rest pose.
-            if matches!(s.index, 315 | 329) {
+            if (312..340).contains(&s.index) {
+                let link = (s.index - 312) % 14;
+                let curve = [
+                    0., -0.018, -0.065, -0.135, -0.138, -0.111, -0.085, -0.046, -0.021, -0.01,
+                    0.013, 0.024, 0.03, 0.,
+                ];
+                let draw = [
+                    0., 0.036, 0.079, 0.102, 0.083, 0.055, 0.034, 0.006, -0.021, -0.035, -0.052,
+                    -0.04, -0.019, 0.,
+                ];
                 p.local[s.index].q *=
-                    Quat::from_rotation_x(-0.37) * Quat::from_rotation_y(side * 0.29);
+                    Quat::from_rotation_x(curve[link]) * Quat::from_rotation_y(side * draw[link]);
+                goal *= 0.55;
             }
             if b.name.starts_with("qz_0_") {
                 let radial = vec2(b.p.y, -b.p.x).normalize_or_zero();
@@ -130,6 +147,9 @@ impl Springs {
             let rate = 12.4 - 4.35 * trail;
             s.velocity += ((goal - s.angle) * (rate * rate) - s.velocity * (rate * 1.36)) / 60.;
             s.angle += s.velocity / 60.;
+            if (312..340).contains(&s.index) {
+                s.angle = s.angle.clamp(vec2(-0.029, -0.057), vec2(0.056, 0.057));
+            }
             p.local[s.index].q *=
                 Quat::from_rotation_x(s.angle.x) * Quat::from_rotation_y(s.angle.y)
         }

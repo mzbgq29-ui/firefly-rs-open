@@ -13,7 +13,7 @@ clip(){
 }
 (clip Rooftop 4 waist 350; clip Heart 4 waist 12; clip Wave 3 waist 0) & a=$!
 (clip Breeze 5 full 346; clip Cradle 4 waist 0) & b=$!
-(clip Ignition 3 full 323; clip Flourish 4 full 13; clip Turn 3 full 0) & c=$!
+(clip Ignition 3 full 343; clip Flourish 4 full 13; clip Turn 4 full 0) & c=$!
 (clip Spin 3 full 0; clip wind 6 full 352; clip Stargaze 3 waist 328) & d=$!
 failed=0
 for id in "$a" "$b" "$c" "$d"; do wait "$id" || failed=1;done

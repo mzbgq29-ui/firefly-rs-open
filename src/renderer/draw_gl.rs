@@ -449,6 +449,7 @@ impl Renderer {
                 scene.motion.phase.map_or(scene.motion.t, |a| 1.5 * a.sin()),
             );
             p.motes.float(g, "pulse", scene.motion.pulse);
+            p.motes.float(g, "lantern", scene.motion.lantern);
             p.motes.float(g, "wind", scene.motion.breeze as f32);
             p.motes.float(g, "travel", scene.motion.wind_travel);
             p.motes.v3(g, "burst", scene.motion.burst);

@@ -1,0 +1,41 @@
+name: Motion regression
+on:
+  push:
+    branches: [motion-review]
+permissions:
+  contents: read
+concurrency:
+  group: pose-review
+  cancel-in-progress: true
+jobs:
+  geometry:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: studio-native
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+  frames:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: studio-perform
+      - run: |
+          cargo build --locked --release
+          cp target/release/firefly .
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends xvfb xauth libgl1-mesa-dri libegl1 libglx-mesa0 libx11-6 libxkbcommon-x11-0
+          PREVIEW=true xvfb-run -a -s "-screen 0 960x1200x24" bash .github/perform.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: poses
+          path: firefly-action-frames.zip
+          retention-days: 2
