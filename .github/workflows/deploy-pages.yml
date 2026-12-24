@@ -24,7 +24,7 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@v2
-      - name: Build Rust WASM and stage the authorized showcase
+      - name: Build Rust WASM and stage showcase site
         run: |
           cargo build --release --locked --lib --target wasm32-unknown-unknown
           archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl

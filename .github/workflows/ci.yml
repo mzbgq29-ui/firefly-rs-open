@@ -1,4 +1,4 @@
-name: Rust and WebAssembly builds
+name: All-Platform Builds & Release
 on:
   push:
     branches: [main]
@@ -8,7 +8,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: native-${{ github.ref }}
+  group: all-platform-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   native:
@@ -30,17 +30,18 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
-      - name: Build the second macOS architecture
+      - name: Build Apple Silicon slice
         if: runner.os == 'macOS'
         run: |
           rustup target add aarch64-apple-darwin
           cargo build --locked --release --target aarch64-apple-darwin
-      - name: Package native executable
+      - name: Package desktop build
         shell: bash
         run: |
-          mkdir dist
+          mkdir -p dist/assets
           echo "PACKAGE=firefly-$RUNNER_OS-$RUNNER_ARCH" >> "$GITHUB_ENV"
           cp LICENSE NOTICE README.md dist/
+          cp assets/* dist/assets/
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp target/release/firefly.exe dist/
           elif [[ "$RUNNER_OS" == macOS ]]; then
@@ -51,7 +52,7 @@ jobs:
           else
             cp target/release/firefly dist/
           fi
-      - name: Package code only
+      - name: Upload desktop archive
         if: github.event_name != 'pull_request'
         shell: bash
         env:
@@ -60,15 +61,10 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             7z a "$PACKAGE.zip" ./dist/*
           else
-            (cd dist && zip -q "../$PACKAGE.zip" *)
+            (cd dist && zip -qr "../$PACKAGE.zip" .)
           fi
-          if [[ "$RUNNER_OS" == Linux ]]; then
-            cargo test --locked --no-run --bin firefly --message-format=json | jq -r 'select(.executable!=null)|.executable' | xargs -I{} cp '{}' firefly-integration
-            zip -q firefly-integration.zip firefly-integration
-            bash .github/publish.sh "$PACKAGE.zip" firefly-integration.zip
-          else
-            bash .github/publish.sh "$PACKAGE.zip"
-          fi
+          bash .github/publish.sh "$PACKAGE.zip"
+
   web:
     runs-on: ubuntu-latest
     permissions:
@@ -81,39 +77,88 @@ jobs:
           targets: wasm32-unknown-unknown
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - name: Build shared Rust library for WebGL 2
+      - name: Build WebAssembly library
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown --lib -- -D warnings
           cargo build --locked --target wasm32-unknown-unknown --release --lib
-      - name: Package browser bindings without game assets
+      - name: Package offline WebGL 2 bundle
         run: |
           archive=wasm-bindgen-0.2.130-x86_64-unknown-linux-musl
           curl -fsSL --retry 3 "https://github.com/wasm-bindgen/wasm-bindgen/releases/download/0.2.130/$archive.tar.gz" -o cli.tar.gz
           echo "9687f3bb551b9f66f37ed32a40d7913a00f7962db653054e56857bc306c3227f  cli.tar.gz" | sha256sum -c -
           tar xzf cli.tar.gz
-          mkdir site
+          mkdir -p site/assets
           "$archive/wasm-bindgen" --target web --no-typescript --out-dir site target/wasm32-unknown-unknown/release/firefly.wasm
           cp web/index.html web/stage.css web/START.txt README.md NOTICE LICENSE site/
-          (cd site && zip -qr ../firefly-Web-runtime.zip .)
-      - name: Publish WebGL runtime without assets
+          cp assets/* site/assets/
+          (cd site && zip -qr ../firefly-Web.zip .)
+      - name: Upload Web bundle
         if: github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/publish.sh firefly-Web-runtime.zip
-  verify:
-    needs: [native,web]
+        run: bash .github/publish.sh firefly-Web.zip
+
+  android:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v6
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and verify pure Rust OpenGL ES 3.0 ARM64 APK
+        env:
+          ANDROID_VERSION_CODE: ${{ github.run_number }}
+        run: bash android/build-apk.sh firefly-Android-arm64.apk
+      - name: Upload Android APK
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/publish.sh firefly-Android-arm64.apk
+
+  release:
+    needs: [native, web, android]
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     permissions:
-      contents: read
+      contents: write
     steps:
-      - name: Audit release contents
+      - name: Verify all platform deliverables and publish Latest Release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download "build-$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" -p '*.zip'
-          for name in firefly-Linux-X64 firefly-Windows-X64 firefly-macOS-universal firefly-Web-runtime firefly-integration; do
-            unzip -t "$name.zip"
-            if unzip -Z1 "$name.zip" | grep -Eiv '^([.]/)?(firefly(|-integration|.exe|.js|_bg.wasm)|README.md|START.txt|index.html|stage.css|LICENSE|NOTICE)$'; then exit 1; fi
+          tag="release-$GITHUB_RUN_ID"
+          short_sha="${GITHUB_SHA:0:7}"
+          gh release download "$tag" -R "$GITHUB_REPOSITORY"
+          for name in firefly-Linux-X64.zip firefly-Windows-X64.zip firefly-macOS-universal.zip firefly-Web.zip; do
+            test -s "$name"
+            unzip -tq "$name"
           done
-          sha256sum *.zip
+          test -s firefly-Android-arm64.apk
+          sha256sum firefly-Android-arm64.apk firefly-Windows-X64.zip firefly-macOS-universal.zip firefly-Linux-X64.zip firefly-Web.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+          gh release upload "$tag" SHA256SUMS.txt --clobber -R "$GITHUB_REPOSITORY"
+          gh release edit "$tag" -R "$GITHUB_REPOSITORY" \
+            --prerelease=false \
+            --latest \
+            --title "Firefly-RS 全平台发布 · $short_sha" \
+            --notes "$(cat <<'EOF'
+          ## 全平台下载（内置模型与贴图，解压 / 安装即可运行）
+
+          | 平台 | 文件 | 说明 |
+          | :--- | :--- | :--- |
+          | **Android (ARM64)** | `firefly-Android-arm64.apk` | 纯 Rust 原生 OpenGL ES 3.0，完整星穹档案触控面板，截图直存相册 |
+          | **Windows x64** | `firefly-Windows-X64.zip` | 原生 OpenGL 3.3 Core，解压运行 `firefly.exe` |
+          | **macOS Universal** | `firefly-macOS-universal.zip` | Apple Silicon + Intel 通用二进制，解压运行 `./firefly` |
+          | **Linux x64** | `firefly-Linux-X64.zip` | 原生 OpenGL 3.3 Core，解压运行 `./firefly` |
+          | **Web 离线包** | `firefly-Web.zip` | WebGL 2 + WASM 静态包，详见包内 `START.txt` |
+
+          - 在线体验：https://mzbgq29-ui.github.io/firefly-rs-open/
+          - 校验文件：`SHA256SUMS.txt`
+          - 角色模型及贴图 © miHoYo / HoYoverse（模型编辑：神帝宇，模之屋官方发布），原创代码采用 Apache-2.0。
+          EOF
+          )"

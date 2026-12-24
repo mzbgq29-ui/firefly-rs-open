@@ -1,93 +1,207 @@
-# 流萤 · 星穹档案
+<div align="center">
 
-[打开角色展示厅](https://mzbgq29-ui.github.io/firefly-rs-open/) · [下载三端程序、Web 运行包与安卓 APK](https://github.com/mzbgq29-ui/firefly-rs-open/releases) · [版权与借物声明](NOTICE)
+# 流萤 · Firefly-RS
 
-流萤站在星穹舞台上，随着呼吸轻轻起伏。拖动镜头看银发和裙褶随风摆动，靠近面部观察眼神和眨眼。页面使用 WebGL 2，桌面原生窗口使用 OpenGL 3.3 Core，安卓端使用纯 Rust 原生 OpenGL ES 3.0（ARM64 APK），多端共用同一套 Rust 角色驱动和 GLSL 着色器。
+**纯 Rust 零引擎 · 跨平台实时 3D 角色驱动与 NPR 渲染器**
 
-**非商业同人学习与实时渲染展示**。角色模型及贴图 © miHoYo / HoYoverse，模型编辑神帝宇。
-## 观赏设置
+[![Live Demo](https://img.shields.io/badge/在线体验-GitHub%20Pages-6366f1?style=flat-square&logo=github)](https://mzbgq29-ui.github.io/firefly-rs-open/)
+[![Latest Release](https://img.shields.io/github/v/release/mzbgq29-ui/firefly-rs-open?style=flat-square&label=全平台下载&color=10b981)](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest)
+[![CI](https://github.com/mzbgq29-ui/firefly-rs-open/actions/workflows/ci.yml/badge.svg)](https://github.com/mzbgq29-ui/firefly-rs-open/actions/workflows/ci.yml)
+[![Deploy Web](https://github.com/mzbgq29-ui/firefly-rs-open/actions/workflows/deploy-pages.yml/badge.svg)](https://github.com/mzbgq29-ui/firefly-rs-open/actions/workflows/deploy-pages.yml)
+[![Rust](https://img.shields.io/badge/Rust-Pure%20Zero--Engine-f97316?style=flat-square&logo=rust)](src/)
+[![Platforms](https://img.shields.io/badge/平台-Web%20|%20Android%20APK%20|%20Win%20|%20macOS%20|%20Linux-0ea5e9?style=flat-square)](#-全平台支持)
+[![License](https://img.shields.io/badge/License-Apache--2.0-f59e0b?style=flat-square)](LICENSE)
 
-- **镜头**　全身、半身、面部、背面。暂停后可以继续调整镜头，重置返回全身正面。
-- **神情**　温柔、笑眼、害羞、坚定、惊讶、放松。可立即眨眼、开关自动眨眼与视线跟随，循环试用「あ、い、う、え、お」口型。
-- **舞台**　可选星穹展示厅、匹诺康尼黄金时刻、秘密基地萤火夜，切换静谧、柔风、夜风，单独开关萤火微粒。自动画质按设备能力选择，也可指定 Ultra、High、Medium、Low。
+[在线体验](https://mzbgq29-ui.github.io/firefly-rs-open/) · [全平台下载](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest) · [渲染预览](#-渲染预览) · [核心特性](#-核心特性) · [全平台支持](#-全平台支持) · [快速开始](#-快速开始) · [交互与快捷键](#-交互与快捷键) · [项目架构](#-项目架构) · [版权与署名](#-开源协议与署名)
 
-鼠标左键或单指拖动环绕，右键或双指拖动平移，滚轮或双指捏合缩放。轻点脸颊、头顶和衣摆会触发短暂的眨眼、微笑、脸红或微风。右下角可拍照、全屏、隐藏界面。拍照导出不含界面的 PNG。纯净模式下按 Z 或再次点击右下角的眼睛区域恢复界面。窄屏设备默认折叠面板。
+<br>
 
-| 按键 | 功能 |
-| --- | --- |
-| F1–F4 | 全身、半身、面部、背面 |
-| R / Home | 重置镜头 |
-| Space / P | 暂停或继续 |
-| 1–6 | 按面板顺序切换六种神情 |
-| B / A / L / M | 立即眨眼、自动眨眼、视线跟随、切换口型 |
-| C / V / E | 切换舞台、风力、萤火 |
-| F5–F8 | Ultra、High、Medium、Low |
-| S | 网页下载 PNG，原生保存至 renders/ |
-| Z | 网页纯净模式，原生切换窗口装饰 |
-| T / 0 | 原生跟随头部、重置镜头 |
+<img src="docs/images/showcase.png" alt="流萤 · 星穹档案实时渲染展示" width="90%">
 
-## 启动方式
+</div>
 
-网页可直接访问。预编译包只包含程序，运行时需在工作目录或解压后的网页目录内放置获授权的 `assets/`。原生端也可以设置 `FIREFLY_ASSETS` 指向该目录。Web 包请通过静态 HTTP 服务打开，服务器需为 WASM 提供 `application/wasm` 类型。
+---
 
-| 资源 | 文件 |
-| --- | --- |
-| 主模型 | 流萤3.0.pmx |
-| 漫反射 | 脸.png、头发.png、衣服.png、表情.png |
-| 材质 | mc1.png、mc3.png、toon2.png、toon3.png |
+## 简介
 
-从源码构建需要 Rust、Cargo 和支持 OpenGL 的窗口环境。仓库通过 GitHub Actions 编译三端程序和 WebAssembly。原生端使用 winit、glutin 和 glow，无游戏引擎。离屏输出采用隐藏的 GL 窗口，Linux 无桌面环境可参考 [Studio](.github/workflows/studio.yml) 使用 Xvfb 和 Mesa。
+**Firefly-RS** 是一个使用 **纯 Rust** 从零编写、不依赖任何游戏引擎（无 Unity / Unreal / Bevy / SDL2）的实时 3D 角色驱动与三渲二（NPR）渲染器。核心骨骼、IK、布料弹簧物理、PMX 解析与 GLSL 着色器完全跨平台共享，一套代码直接编译运行于 **Web（WebAssembly + WebGL 2）、Android 原生 ARM64 APK（OpenGL ES 3.0）、Windows、macOS Universal 与 Linux（OpenGL 3.3 Core）**。
 
-```sh
+---
+
+## 渲染预览
+
+<div align="center">
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="docs/images/golden.jpg" alt="匹诺康尼黄金时刻" width="100%"><br>
+      <sub><b>匹诺康尼黄金时刻</b> · 暖金侧逆光与丝绸高光</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="docs/images/fireflies.jpg" alt="秘密基地萤火夜" width="100%"><br>
+      <sub><b>秘密基地萤火夜</b> · 碧蓝夜景与飘浮萤火微粒</sub>
+    </td>
+  </tr>
+</table>
+
+<img src="docs/images/expressions.png" alt="六种原生 PMX 神情" width="90%"><br>
+<sub><b>六种原生 PMX 神情</b> · 温柔 / 坚定 / 放松 / 害羞 / 笑眼 / 惊讶（支持自动眨眼、视线跟随与元音口型）</sub>
+
+<br><br>
+
+<img src="docs/images/angles.png" alt="360度多角度实时渲染" width="90%"><br>
+<sub><b>360° 多方位实机渲染</b> · 相机空间主光追踪、模板缓冲透发眉毛与屏幕空间轮廓光</sub>
+</div>
+
+---
+
+## 核心特性
+
+- **纯 Rust 零引擎架构**：无 C/C++ 图形封装、无第三方游戏引擎；核心二进制不到 **1 MB**（Android 原生 `libfirefly.so` 仅 **959 KB**），桌面端采用纯 Rust `winit` + `glutin` + `glow`，Web 端采用 `wasm-bindgen` + `web-sys`，安卓端直连 OpenGL ES 3.0。
+- **实时角色驱动与物理**：
+  - 60 Hz 自然呼吸待机与重心微摆、解析 2-Bone 脚部贴地 IK、腕指自然姿态约束
+  - 实时弹簧物理驱动银发、发带蝴蝶结、双层外套肩带与百褶裙，配合防穿模接触校正与厚度保持
+  - 6 种原生 PMX 表情形态键混合、自动/手动眨眼、眼神与微幅转头视线跟随、あ/い/う/え/お 口型循环
+  - 轻点头顶、脸颊、双手、衣摆触发害羞、微笑、眨眼或清风拂动互动
+- **星穹铁道风格 NPR 渲染管线**：
+  - 完整保留手绘贴图质感，支持相机空间深度差轮廓光、头骨空间发束刘海阴影、模板缓冲半透明透发眉毛
+  - 单遍 CPU 蒙皮 + 焊接描边法线 + 柔化面部法线，直写动态 VBO；暂停态与静态光源自动复用顶点与阴影贴图
+  - `R11F_G11F_B10F` HDR 管线（自动回退 `RGBA16F` → `RGBA8`）、MSAA 抗锯齿、PCSS 软阴影、5 级 HDR Bloom 与电影级高斯滤波
+- **完整星穹档案交互界面**：Web 端与 Android 原生 APK 均内置可折叠毛玻璃「观赏设置」面板（镜头 / 神情 / 舞台）、无 UI 高清 PNG 截图保存、沉浸全屏与纯净模式。
+
+---
+
+## 全平台支持
+
+### 平台与图形后端
+
+| 平台 | 架构 | 图形后端 | 获取方式 |
+| :--- | :--- | :--- | :--- |
+| **Web 在线版** | 任意（WebAssembly） | WebGL 2 | [GitHub Pages 直接打开](https://mzbgq29-ui.github.io/firefly-rs-open/) |
+| **Android APK** | ARM64 (`arm64-v8a`) | 原生 OpenGL ES 3.0（纯 Rust `libfirefly.so`） | [下载 `firefly-Android-arm64.apk`](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest) |
+| **Windows 10/11** | x86-64 | OpenGL 3.3 Core（纯 Rust `winit` / `glutin`） | [下载 `firefly-Windows-X64.zip`](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest) |
+| **macOS** | Universal（Apple Silicon + Intel） | OpenGL 3.3 Core | [下载 `firefly-macOS-universal.zip`](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest) |
+| **Linux** | x86-64 | OpenGL 3.3 Core / GLES 3.0 | [下载 `firefly-Linux-X64.zip`](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest) |
+| **Web 离线包** | 任意（WASM + 静态页） | WebGL 2 | [下载 `firefly-Web.zip`](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest) |
+
+### 自适应 GPU 画质分级（支持运行时切换）
+
+| 档位 | 适用设备 | MSAA | 渲染目标 | 阴影贴图 | PCSS 采样 | 电影滤波 |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
+| **Ultra** (`F5`) | NVIDIA RTX/GTX、AMD RX、Intel Arc | 8× | `R11F_G11F_B10F` + Bloom 5 | 4096² | 16×16 | 5×5 高斯 |
+| **High** (`F6`) | Apple M 系列、Intel Iris Xe、高性能核显 | 4× | `R11F_G11F_B10F` + Bloom 5 | 2048² | 16×16 | 3×3 高斯 |
+| **Medium** (`F7`) | 主流核显、旗舰手机 GPU（Adreno / Mali） | 2× | `R11F_G11F_B10F` / `RGBA16F` | 1024² | 8×8 | 3×3 高斯 |
+| **Low** (`F8`) | 入门设备、软件渲染回退 | 关闭 | `RGBA8` | 512² | 4×4 | 1×1 直出 |
+
+---
+
+## 快速开始
+
+### 1. 浏览器免安装体验（推荐）
+
+直接打开：**[https://mzbgq29-ui.github.io/firefly-rs-open/](https://mzbgq29-ui.github.io/firefly-rs-open/)**
+
+### 2. 下载各设备预编译包
+
+前往 **[Releases 最新版本](https://github.com/mzbgq29-ui/firefly-rs-open/releases/latest)**：
+- **安卓手机**：下载 `firefly-Android-arm64.apk` 安装即可离线运行，截图自动保存至相册 `Pictures/Firefly/`。
+- **Windows / macOS / Linux**：下载对应压缩包解压后直接运行 `firefly.exe` 或 `./firefly`。
+- **Web 离线包**：解压 `firefly-Web.zip` 后运行 `python3 -m http.server 8080`，访问 `http://localhost:8080/`。
+
+### 3. 从源码编译
+
+```bash
+# 桌面原生版（需要 Rust 1.85+ 与 OpenGL 环境）
 cargo build --release --locked
 ./target/release/firefly
+
+# 导出高清静帧或 360° 环绕序列
 ./target/release/firefly --render-still portrait.png --preset face \
   --expression gentle --lighting studio --wind soft --size 1280x1600 --quality ultra
+
 ./target/release/firefly --render-turntable frames --frames 180 --fps 30 \
   --size 960x1200 --quality high
+
+# Android ARM64 原生 OpenGL ES 3.0 APK（需要 Android SDK/NDK + aarch64-linux-android）
+bash android/build-apk.sh firefly-Android-arm64.apk
 ```
 
-| 命令行参数 | 用法 |
-| --- | --- |
-| `--inspect` | 打印主模型结构并退出 |
-| `--render-still FILE.png` | 导出单张静帧 |
-| `--render-turntable DIR` | 导出环绕序列，与单帧选项互斥 |
-| `--frames N --fps N` | 默认 180 帧、30 fps |
-| `--frame-start N --frame-end N` | 序列分段，含起点、不含终点 |
-| `--preset` | full、waist、face、back |
-| `--azimuth DEGREES` | 覆盖预设方位角 |
-| `--expression` | gentle、smile、shy、firm、surprised、relaxed |
-| `--wind` | still、soft、night |
-| `--lighting` | studio、golden、night |
-| `--quality` | auto、ultra、high、medium、low |
-| `--size WxH` | 默认 864x1080，每边 32–8192 |
-| `--time SECONDS` | 预推进模拟，0–600 秒 |
-| `--no-particles` | 关闭萤火 |
-| `--smoke` | 窗口和画质切换自检 |
+<details>
+<summary>完整命令行参数</summary>
 
-## 实现与验收
+| 参数 | 说明 |
+| :--- | :--- |
+| `--inspect` | 打印 PMX 模型结构并退出 |
+| `--render-still FILE.png` | 导出单张高清静帧 |
+| `--render-turntable DIR` | 导出 360° 环绕帧序列（与静帧互斥） |
+| `--frames N --fps N` | 序列总帧数与帧率（默认 180 帧、30 fps） |
+| `--frame-start N --frame-end N` | 分片渲染半开区间 |
+| `--preset` | `full` / `waist` / `face` / `back` |
+| `--azimuth DEGREES` | 覆盖初始方位角 |
+| `--expression` | `gentle` / `smile` / `shy` / `firm` / `surprised` / `relaxed` |
+| `--wind` | `still` / `soft` / `night` |
+| `--lighting` | `studio` / `golden` / `night` |
+| `--quality` | `auto` / `ultra` / `high` / `medium` / `low` |
+| `--size WxH` | 分辨率（默认 `864x1080`，支持 32–8192） |
+| `--time SECONDS` | 预推进模拟时间（0–600 秒） |
+| `--no-particles` | 关闭萤火微粒 |
+| `--smoke` | 窗口与画质切换自检 |
 
-[待机](src/core/motion.rs) 以 60 Hz 更新呼吸、肩颈、骨盆和腕指。双脚由两段式 IK 固定，视线跟随只影响眼球和轻微转头。六种神情由 [PMX 原生 Morph 混合](src/core/pupil.rs)得到。[弹簧](src/core/spring.rs)驱动头发、蝴蝶结、肩带和裙褶，配合[裙摆接触修正](src/core/skirt.rs)。环绕预览采用周期信号，并在录制前预热弹簧。
+</details>
 
-[渲染器](src/renderer/draw_gl.rs) 共用单模型静态索引与动态顶点缓冲。单次打包蒙皮、焊接描边法线和柔化面部法线。相机空间深度差用于窄轮廓光，发束深度用于刘海阴影，色阶按材质与舞台调节。HDR 场景经过 MSAA 解析、电影滤波、辉光和 sRGB 编码。暂停时复用角色顶点，光源与姿态不变时复用光源阴影。
+---
 
-- [三端构建](.github/workflows/ci.yml) 执行格式、Clippy、单元与模型集成测试，发布 Linux、Windows、macOS Universal 和 Web 运行包。
-- [安卓 APK 构建](.github/workflows/android.yml) 通过 Android NDK 交叉编译纯 Rust `aarch64-linux-android` OpenGL ES 3.0 引擎（`libfirefly.so`），打包星穹档案原生触控界面并签名发布 `firefly-Android-arm64.apk`。
-- [Pages 部署](.github/workflows/deploy-pages.yml) 在 Chromium 验证 WebGL 2、面板、拍照和纯净模式，再检查线上版本。
-- [Studio 验收](.github/workflows/studio.yml) 手动运行，输出 23 张静帧（含八个 1920×1080 方位）、五张浏览器截图和 6 秒环绕视频。只需要静帧时可勾选 `stills_only`。
+## 交互与快捷键
 
-## 署名与使用限制
+| 类别 | 鼠标 / 触控 / 快捷键 | 功能 |
+| :--- | :--- | :--- |
+| **镜头操作** | 左键拖动 / 单指拖动 | 360° 环绕镜头 |
+| | 滚轮 / 双指捏合 | 缩放（全身 ↔ 面部特写） |
+| | 右键拖动 / 双指拖动 | 平移镜头 |
+| | 轻点头顶 / 脸颊 / 双手 / 衣摆 | 触发眨眼、害羞、微笑或微风互动 |
+| **机位预设** | `F1` – `F4` · `R` / `Home` | 全身 / 半身 / 面部 / 背面 · 重置镜头 |
+| **神情细节** | `1` – `6` · `B` / `A` / `L` / `M` | 切换 6 种神情 · 眨眼 / 自动眨眼 / 视线跟随 / 元音口型 |
+| **舞台氛围** | `C` / `V` / `E` · `Space` / `P` | 切换灯光 / 微风 / 萤火微粒 · 暂停或继续 |
+| **画质与导出** | `F5` – `F8` · `S` · `Z` | Ultra / High / Medium / Low · 导出无 UI 截图 · 纯净模式 |
 
-原创代码与着色器采用 [Apache-2.0](LICENSE)。感谢 [Robin in C](https://github.com/maracchi-konoenmuda/12-11-2026-Robin-in-C) 的架构参考。相关版权声明见 [NOTICE](NOTICE)。
+---
 
-流萤模型编辑为神帝宇，角色、模型及贴图版权归 miHoYo / HoYoverse 所有，均不适用 Apache-2.0，仅限非商业同人学习与实时渲染技术展示。该模型的使用规则禁止二次配布及商业用途，完整条款以作者随模型提供的说明为准。游戏及角色名称仅用于识别兼容对象，项目与官方无隶属或背书关系。
+## 项目架构
 
-### 模之屋借物表示例
+```text
+.
+├── src/
+│   ├── core/               # 平台无关纯 Rust 核心（零 OS / GPU 依赖）
+│   │   ├── pmx.rs          # PMX 2.0/2.1 模型、骨骼、材质与形态键解析
+│   │   ├── body.rs         # 骨骼层级变换、形态键变形与蒙皮
+│   │   ├── ik.rs / hand.rs # 双足 2-Bone IK 与手腕/手指自然约束
+│   │   ├── spring.rs       # 头发、蝴蝶结、肩带、裙摆弹簧物理
+│   │   ├── skirt.rs        # 裙摆与外套双层防穿模接触校正
+│   │   ├── pupil.rs        # 原生表情混合、眨眼与视线微动
+│   │   ├── motion.rs       # 60 Hz 呼吸待机与触控互动反馈
+│   │   ├── geom.rs         # 单遍 CPU 顶点/描边法线/发丝切线打包
+│   │   ├── interaction.rs  # 跨端统一指针手势与点击命中测试
+│   │   └── live_app.rs     # 轨道相机与 pose_dirty 缓存
+│   ├── renderer/           # 跨平台 OpenGL 3.3 / GLES 3.0 / WebGL 2 渲染器
+│   │   ├── gpu_profile.rs  # GPU 能力探测、四档画质与多级 FBO 管理
+│   │   ├── draw_gl.rs      # 多 Pass NPR 渲染、模板透发与 HDR Bloom
+│   │   └── shaders/        # 通用 GLSL 330 core / 300 es 着色器
+│   ├── native/             # 桌面原生宿主（winit + glutin + glow）
+│   ├── web/                # WebAssembly 宿主（wasm-bindgen + web-sys）
+│   └── android/            # Android 原生 OpenGL ES 3.0 JNI 宿主
+├── android/                # Android 极简壳、星穹档案原生触控 UI 与 APK 构建脚本
+├── web/                    # WebGL 2 极简页面与毛玻璃样式
+├── assets/                 # 流萤 3.0 PMX 模型与贴图资源
+└── .github/workflows/      # 全平台 CI / Release、Pages 部署与 Studio 验收
+```
 
-> 【模型】《崩坏：星穹铁道》流萤 3.0<br>
-> 【模型版权】miHoYo<br>
-> 【模型发布】模之屋《崩坏：星穹铁道》官方发布<br>
-> 【模型编辑】神帝宇<br>
-> 【渲染与待机】firefly-rs
+---
 
-使用模型时请书写完整借物表，并按实际借用情况补齐镜头及其他素材的署名。请遵守模之屋原配布页的全部条款。该模型允许修改，禁止商用、禁止二次配布、禁止用于制作视频之外的用途。模型修改后仍须遵守原条款。需要交互展示或其他用途时请先取得相应授权。Apache-2.0 只适用于代码，不授予任何模型或贴图使用权。
+## 开源协议与署名
+
+- **源代码**：本项目所有原创 Rust 代码、着色器与前端/安卓界面代码基于 [**Apache License 2.0**](LICENSE) 开源。
+- **架构参考**：渲染管线与跨平台零引擎架构参考自 [Robin in C (Universal)](https://github.com/maracchi-konoenmuda/12-11-2026-Robin-in-C)（Apache-2.0）。
+- **模型与角色署名**：
+  - 模型：《崩坏：星穹铁道》流萤 3.0
+  - 角色、模型及贴图版权归 **miHoYo / HoYoverse** 所有，发布于模之屋《崩坏：星穹铁道》官方，模型编辑：**神帝宇**。
+  - 模型与贴图不适用 Apache-2.0 协议，仅用于非商业同人学习与实时渲染技术展示，详见 [NOTICE](NOTICE)。

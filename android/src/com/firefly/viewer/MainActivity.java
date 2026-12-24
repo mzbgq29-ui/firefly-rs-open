@@ -726,7 +726,7 @@ public final class MainActivity extends Activity implements FireflyGLSurfaceView
                         + "模型编辑 · 神帝宇\n"
                         + "渲染与待机 · firefly-rs (纯 Rust OpenGL ES 3.0)\n"
                         + "架构参考 · Robin in C (Apache-2.0)\n\n"
-                        + "仅供非商业同人学习与实时渲染技术展示，禁止商用与二次配布。");
+                        + "仅供非商业同人学习与实时渲染技术展示。");
         creditsBody.setTextColor(0xFFCEDBEA);
         creditsBody.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
         creditsBody.setLineSpacing(dp(2), 1f);

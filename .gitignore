@@ -10,8 +10,10 @@
 *.vmd
 *.pack
 *.png
+!docs/images/*.png
 *.webp
 *.jpg
+!docs/images/*.jpg
 *.jpeg
 *.gif
 *.mov
