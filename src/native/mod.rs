@@ -2,7 +2,7 @@ use crate::{
     core::{
         interaction::Pointers,
         live_app::{Live, Scene},
-        motion::EXPRESSIONS,
+        motion::{EXPRESSIONS, WIND_LABELS},
         pmx::Model,
     },
     renderer::draw_gl::Renderer,
@@ -44,7 +44,7 @@ pub fn model() -> Result<Model> {
         .context("流萤3.0.pmx")
 }
 struct Host {
-    renderer: Renderer,
+    renderer: Option<Renderer>,
     ctx: PossiblyCurrentContext,
     surface: Surface<WindowSurface>,
     window: Window,
@@ -57,6 +57,14 @@ struct Host {
     origin: Instant,
     save: bool,
     frames: u32,
+}
+impl Drop for Host {
+    fn drop(&mut self) {
+        if let Some(renderer) = self.renderer.take() {
+            // SAFETY: `ctx`, `surface`, and `window` drop after `Host::drop`, keeping GL current.
+            unsafe { renderer.destroy() };
+        }
+    }
 }
 impl Host {
     fn open(events: &ActiveEventLoop, o: &Options) -> Result<Self> {
@@ -124,7 +132,7 @@ impl Host {
             live.advance(1. / 60., aspect);
         }
         let mut host = Self {
-            renderer,
+            renderer: Some(renderer),
             ctx,
             surface,
             window,
@@ -154,21 +162,16 @@ impl Host {
                     continue;
                 }
                 let view = host.live.cycle_view(i as f32 / o.frames as f32, aspect);
+                let renderer = host.renderer.as_mut().unwrap();
                 unsafe {
-                    host.renderer.frame(
-                        &host.live.scene,
-                        &view,
-                        true,
-                        host.live.particles,
-                        false,
-                    )?;
-                    host.renderer.save(&dir.join(format!("frame_{i:04}.png")))?;
+                    renderer.frame(&host.live.scene, &view, true, host.live.particles, false)?;
+                    renderer.save(&dir.join(format!("frame_{i:04}.png")))?;
                 }
             }
         }
         if let Some(path) = &o.out {
             host.draw(false)?;
-            unsafe { host.renderer.save(path)? }
+            unsafe { host.renderer.as_ref().unwrap().save(path)? }
         }
         Ok(host)
     }
@@ -183,8 +186,9 @@ impl Host {
         let v = self
             .live
             .advance(dt, self.size.0 as f32 / self.size.1 as f32);
+        let renderer = self.renderer.as_mut().unwrap();
         unsafe {
-            self.renderer.frame(
+            renderer.frame(
                 &self.live.scene,
                 &v,
                 self.live.pose_dirty,
@@ -193,7 +197,7 @@ impl Host {
             )?;
             if self.save {
                 let file = format!("renders/frame_{:08}.png", self.frames);
-                self.renderer.save(file.as_ref())?;
+                renderer.save(file.as_ref())?;
                 self.save = false
             }
         }
@@ -207,22 +211,25 @@ impl Host {
     fn key(&mut self, k: KeyCode) -> Result<()> {
         use KeyCode::*;
         let l = &mut self.live;
-        let a = &mut l.scene.motion;
         if let Some(i) = [F1, F2, F3, F4].iter().position(|&x| x == k) {
             l.preset(i);
             return Ok(());
         }
         if let Some(i) = [F5, F6, F7, F8].iter().position(|&x| x == k) {
             self.quality = i + 1;
-            unsafe { self.renderer.resize(self.size, self.quality)? }
+            unsafe {
+                self.renderer
+                    .as_mut()
+                    .unwrap()
+                    .resize(self.size, self.quality)?
+            }
             return Ok(());
         }
         if let Some(i) = [Digit1, Digit2, Digit3, Digit4, Digit5, Digit6]
             .iter()
             .position(|&x| x == k)
         {
-            a.face = i;
-            l.paused = false;
+            l.apply_command("face", i);
         }
         match k {
             KeyR | Home | Digit0 => {
@@ -231,32 +238,38 @@ impl Host {
             }
             KeyT => l.follow = !l.follow,
             KeyC => {
-                l.scene.lighting = (l.scene.lighting + 1) % 3;
+                l.apply_command("light", (l.scene.lighting + 1) % 3);
             }
-            KeyE => l.particles = !l.particles,
+            KeyE => {
+                l.apply_command("motes", 0);
+            }
             KeyS => self.save = true,
-            Space | KeyP => l.paused = !l.paused,
-            KeyV => {
-                a.breeze = (a.breeze + 1) % 3;
-                l.paused = false;
+            Space | KeyP => {
+                l.apply_command("pause", 0);
             }
-            KeyL => a.eyes.look = !a.eyes.look,
-            KeyA => a.eyes.auto = !a.eyes.auto,
+            KeyV => {
+                l.apply_command("wind", (l.scene.motion.breeze + 1) % 3);
+            }
+            KeyL => {
+                l.apply_command("look", 0);
+            }
+            KeyA => {
+                l.apply_command("auto", 0);
+            }
             KeyB => {
-                a.eyes.manual = a.t;
-                l.paused = false;
+                l.apply_command("blink", 0);
             }
             KeyM => {
-                a.eyes.vowel = (a.eyes.vowel + 1) % 6;
-                l.paused = false;
+                l.apply_command("vowel", 0);
             }
             KeyZ => self.window.set_decorations(!self.window.is_decorated()),
             _ => (),
         }
+        let a = &l.scene.motion;
         self.window.set_title(&format!(
             "Firefly  |  {}  ·  {}  |  {}",
             EXPRESSIONS[a.face],
-            ["静谧", "柔风", "夜风"][a.breeze],
+            WIND_LABELS[a.breeze],
             if l.paused { "Paused" } else { "Live" }
         ));
         Ok(())
@@ -270,7 +283,7 @@ impl Host {
                 let size = (dim.width as i32, dim.height as i32);
                 if size != self.size {
                     self.size = size;
-                    unsafe { self.renderer.resize(size, self.quality)? }
+                    unsafe { self.renderer.as_mut().unwrap().resize(size, self.quality)? }
                 }
             }
             WindowEvent::RedrawRequested => self.draw(true)?,

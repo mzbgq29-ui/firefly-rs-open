@@ -42,6 +42,9 @@ impl<'a> Reader<'a> {
     fn rgba(&mut self) -> Result<Vec4> {
         Ok(self.rgb()?.extend(self.f()?))
     }
+    fn cap(&self, n: usize, min_elem: usize) -> usize {
+        n.min(self.data.len() / min_elem.max(1))
+    }
     fn str(&mut self) -> Result<String> {
         let n = self.count()?;
         let b = self.take(n)?;
@@ -49,11 +52,8 @@ impl<'a> Reader<'a> {
             std::str::from_utf8(b)?.into()
         } else {
             ensure!(n % 2 == 0);
-            String::from_utf16(
-                &b.chunks_exact(2)
-                    .map(|a| u16::from_le_bytes([a[0], a[1]]))
-                    .collect::<Vec<_>>(),
-            )?
+            char::decode_utf16(b.chunks_exact(2).map(|a| u16::from_le_bytes([a[0], a[1]])))
+                .collect::<std::result::Result<String, _>>()?
         })
     }
     fn name(&mut self) -> Result<String> {
@@ -199,8 +199,9 @@ impl Model {
         r.h = r.bytes()?;
         ensure!(r.h[0] <= 1 && r.h[1] <= 4);
         let header = [r.str()?, r.str()?, r.str()?, r.str()?];
-        let mut vertices = vec![];
-        for _ in 0..r.count()? {
+        let n_verts = r.count()?;
+        let mut vertices = Vec::with_capacity(r.cap(n_verts, 32));
+        for _ in 0..n_verts {
             let p = r.v()?;
             let n = r.v()?;
             let uv = vec2(r.f()?, r.f()?);
@@ -242,20 +243,23 @@ impl Model {
                 edge: r.f()?,
             })
         }
-        let mut indices = vec![];
-        for _ in 0..r.count()? {
+        let n_indices = r.count()?;
+        let mut indices = Vec::with_capacity(r.cap(n_indices, r.h[2] as usize));
+        for _ in 0..n_indices {
             let i = r.idx(2)?;
             ensure!(i < vertices.len());
             indices.push(i as u32)
         }
-        let mut textures = vec![];
-        for _ in 0..r.count()? {
+        let n_textures = r.count()?;
+        let mut textures = Vec::with_capacity(r.cap(n_textures, 4));
+        for _ in 0..n_textures {
             textures.push(r.str()?.replace('\\', "/"))
         }
         let texture = |i: usize| textures.get(i).cloned().unwrap_or_default();
-        let mut materials = vec![];
+        let n_materials = r.count()?;
+        let mut materials = Vec::with_capacity(r.cap(n_materials, 64));
         let mut start: usize = 0;
-        for _ in 0..r.count()? {
+        for _ in 0..n_materials {
             let name = r.name()?;
             let color = r.rgba()?;
             let spec = r.rgb()?;
@@ -296,8 +300,9 @@ impl Model {
             start = end
         }
         ensure!(start == indices.len());
-        let mut bones = vec![];
-        for _ in 0..r.count()? {
+        let n_bones = r.count()?;
+        let mut bones = Vec::with_capacity(r.cap(n_bones, 24));
+        for _ in 0..n_bones {
             let name = r.name()?;
             let p = r.v()?;
             let parent = r.idx(5)?;
@@ -332,8 +337,9 @@ impl Model {
                 let target = r.idx(5)?;
                 let loops = r.int()?;
                 let angle = r.f()?;
-                let mut links = vec![];
-                for _ in 0..r.count()? {
+                let n_links = r.count()?;
+                let mut links = Vec::with_capacity(r.cap(n_links, 2));
+                for _ in 0..n_links {
                     links.push((
                         r.idx(5)?,
                         if r.u()? != 0 { Some(r.floats()?) } else { None },
@@ -370,13 +376,24 @@ impl Model {
                 ensure!(*i < bones.len(), "weight ref {} {}", *i, w)
             }
         }
-        let mut morphs = vec![];
-        for _ in 0..r.count()? {
+        let n_morphs = r.count()?;
+        let mut morphs = Vec::with_capacity(r.cap(n_morphs, 12));
+        for _ in 0..n_morphs {
             let name = r.name()?;
             let panel = r.u()?;
             let kind = r.u()?;
-            let mut deltas = vec![];
-            for _ in 0..r.count()? {
+            let n_deltas = r.count()?;
+            let min_delta = match kind {
+                0 | 9 => 5,
+                1 => 13,
+                2 => 29,
+                3..=7 => 17,
+                8 => 114,
+                10 => 26,
+                _ => 1,
+            };
+            let mut deltas = Vec::with_capacity(r.cap(n_deltas, min_delta));
+            for _ in 0..n_deltas {
                 deltas.push(match kind {
                     0 | 9 => Delta::Group(r.idx(6)?, r.f()?),
                     1 => Delta::Point(r.idx(2)?, r.v()?),
@@ -394,19 +411,22 @@ impl Model {
                 deltas,
             })
         }
-        let mut frames = vec![];
-        for _ in 0..r.count()? {
+        let n_frames = r.count()?;
+        let mut frames = Vec::with_capacity(r.cap(n_frames, 12));
+        for _ in 0..n_frames {
             let name = r.name()?;
             let special = r.u()?;
-            let mut members = vec![];
-            for _ in 0..r.count()? {
+            let n_members = r.count()?;
+            let mut members = Vec::with_capacity(r.cap(n_members, 2));
+            for _ in 0..n_members {
                 let k = r.u()?;
                 members.push((k, r.idx(if k == 0 { 5 } else { 6 })?))
             }
             frames.push((name, special, members))
         }
-        let mut rigid = vec![];
-        for _ in 0..r.count()? {
+        let n_rigid = r.count()?;
+        let mut rigid = Vec::with_capacity(r.cap(n_rigid, 64));
+        for _ in 0..n_rigid {
             rigid.push(Rigid {
                 name: r.name()?,
                 bone: r.idx(5)?,
@@ -420,13 +440,16 @@ impl Model {
                 mode: r.u()?,
             })
         }
-        let mut joints = vec![];
-        for _ in 0..r.count()? {
+        let n_joints = r.count()?;
+        let mut joints = Vec::with_capacity(r.cap(n_joints, 64));
+        for _ in 0..n_joints {
             joints.push((r.name()?, r.u()?, r.idx(7)?, r.idx(7)?, r.floats()?))
         }
         let mut soft = vec![];
         if version > 2. {
-            for _ in 0..r.count()? {
+            let n_soft = r.count()?;
+            soft.reserve(r.cap(n_soft, 128));
+            for _ in 0..n_soft {
                 let mut item = Soft {
                     name: r.name()?,
                     shape: r.u()?,
@@ -445,10 +468,14 @@ impl Model {
                     anchors: vec![],
                     pins: vec![],
                 };
-                for _ in 0..r.count()? {
+                let n_anchors = r.count()?;
+                item.anchors.reserve(r.cap(n_anchors, 3));
+                for _ in 0..n_anchors {
                     item.anchors.push((r.idx(7)?, r.idx(2)?, r.u()?))
                 }
-                for _ in 0..r.count()? {
+                let n_pins = r.count()?;
+                item.pins.reserve(r.cap(n_pins, 1));
+                for _ in 0..n_pins {
                     item.pins.push(r.idx(2)?)
                 }
                 soft.push(item)
@@ -482,6 +509,12 @@ impl Model {
         })
     }
     pub fn dump(&self) {
+        use std::io::{BufWriter, Write};
+        let mut out = BufWriter::new(std::io::stdout().lock());
+        let _ = self.write_dump(&mut out);
+        let _ = out.flush();
+    }
+    fn write_dump(&self, out: &mut impl std::io::Write) -> std::io::Result<()> {
         let mut counts = [0; 5];
         for v in &self.vertices {
             counts[v.kind as usize] += 1
@@ -492,19 +525,21 @@ impl Model {
                 .fold((Vec3::MAX, Vec3::MIN), |(l, h), p| (l.min(p), h.max(p)))
         };
         let (l, h) = bounds(&self.indices);
-        println!("PMX {} {:?}\nvertices {} BDEF1/2/4/SDEF/QDEF {:?} triangles {} Z-up (x,z,y) {l:.3}..{h:.3} size {:.3}\nmaterials {} bones {} morphs {} frames {} rigid {} joints {} soft {}",self.version,self.header,self.vertices.len(),counts,self.indices.len()/3,h-l,self.materials.len(),self.bones.len(),self.morphs.len(),self.frames.len(),self.rigid.len(),self.joints.len(),self.soft.len());
+        writeln!(out, "PMX {} {:?}\nvertices {} BDEF1/2/4/SDEF/QDEF {:?} triangles {} Z-up (x,z,y) {l:.3}..{h:.3} size {:.3}\nmaterials {} bones {} morphs {} frames {} rigid {} joints {} soft {}",self.version,self.header,self.vertices.len(),counts,self.indices.len()/3,h-l,self.materials.len(),self.bones.len(),self.morphs.len(),self.frames.len(),self.rigid.len(),self.joints.len(),self.soft.len())?;
         for (i, m) in self.materials.iter().enumerate() {
             let (l, h) = bounds(&self.indices[m.range.clone()]);
-            println!("M{i} {} {} {}×{} {} rgba={} flags={:02X} double={} edge={} {} {} {} {l:.2}..{h:.2}",m.name,m.tex,m.sphere,m.mode,m.toon,m.color,m.flags,m.flags&1!=0,m.flags&16!=0,m.edge,m.width,m.range.len()/3)
+            writeln!(out, "M{i} {} {} {}×{} {} rgba={} flags={:02X} double={} edge={} {} {} {} {l:.2}..{h:.2}",m.name,m.tex,m.sphere,m.mode,m.toon,m.color,m.flags,m.flags&1!=0,m.flags&16!=0,m.edge,m.width,m.range.len()/3)?;
         }
         for (i, b) in self.bones.iter().enumerate() {
-            println!(
+            writeln!(
+                out,
                 "B{i} {} <- {} {:.3} {:x} {:?} {:?}",
                 b.name, b.parent as i32, b.p, b.flags, b.append, b.ik
-            )
+            )?;
         }
         for (i, m) in self.morphs.iter().enumerate() {
-            println!(
+            writeln!(
+                out,
                 "D{i} {} panel={} type={} n={} {}",
                 m.name,
                 m.panel,
@@ -515,9 +550,10 @@ impl Model {
                 } else {
                     String::new()
                 }
-            )
+            )?;
         }
-        println!(
+        writeln!(
+            out,
             "frames {:?}\nrigid {:?}\njoints {:?}\nsoft {:?}",
             self.frames, self.rigid, self.joints, self.soft
         )

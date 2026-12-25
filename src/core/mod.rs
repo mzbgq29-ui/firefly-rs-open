@@ -7,5 +7,6 @@ pub mod live_app;
 pub mod motion;
 pub mod pmx;
 pub mod pupil;
+pub(crate) mod rig;
 pub mod skirt;
 pub mod spring;

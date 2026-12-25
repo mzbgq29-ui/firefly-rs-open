@@ -1,4 +1,4 @@
-use super::{body::Pose, pmx::Model};
+use super::{body::Pose, pmx::Model, rig};
 use glam::*;
 pub fn bend(a: f32, b: f32, ray: Vec3, pole: Vec3) -> (Vec3, Vec3) {
     let u = ray.try_normalize().unwrap_or(Vec3::NEG_Z);
@@ -26,7 +26,7 @@ pub fn solve(m: &Model, p: &mut Pose, [i, j, k]: [usize; 3], target: Vec3, pole:
     lower
 }
 pub fn feet(m: &Model, p: &mut Pose) {
-    for (i, goal) in [(58, 6), (62, 9)] {
+    for (i, goal) in [(rig::R_LEG, rig::R_FOOT_IK), (rig::L_LEG, rig::L_FOOT_IK)] {
         let target = p.joint(m, goal);
         let toe = (p.skin[goal].q * Vec3::NEG_Y)
             .with_z(0.)

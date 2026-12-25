@@ -140,9 +140,9 @@ pub struct Targets {
     pub shadow: gl::Framebuffer,
     pub depth: gl::Texture,
     pub scene: gl::Framebuffer,
-    color_rb: gl::Renderbuffer,
+    color_rb: Option<gl::Renderbuffer>,
     depth_rb: gl::Renderbuffer,
-    pub resolve: gl::Framebuffer,
+    pub resolve: Option<gl::Framebuffer>,
     pub color: gl::Texture,
     pub output: gl::Framebuffer,
     ldr: gl::Texture,
@@ -245,9 +245,9 @@ impl Targets {
             shadow: fb()?,
             depth: texture(g)?,
             scene: fb()?,
-            color_rb: rb()?,
+            color_rb: None,
             depth_rb: rb()?,
-            resolve: fb()?,
+            resolve: None,
             color: texture(g)?,
             output: fb()?,
             ldr: texture(g)?,
@@ -318,25 +318,67 @@ impl Targets {
                 if tier == 4 && format != gl::RGBA8 {
                     continue;
                 }
-                if !attach(g, targets.resolve, targets.color, format, w, h) {
-                    continue;
-                }
-                g.bind_framebuffer(gl::FRAMEBUFFER, Some(targets.scene));
-                for (b, fmt, point) in [
-                    (targets.color_rb, format, gl::COLOR_ATTACHMENT0),
-                    (
-                        targets.depth_rb,
-                        gl::DEPTH24_STENCIL8,
+                let ok = if samples == 0 {
+                    if !attach(g, targets.scene, targets.color, format, w, h) {
+                        continue;
+                    }
+                    g.bind_renderbuffer(gl::RENDERBUFFER, Some(targets.depth_rb));
+                    g.renderbuffer_storage(gl::RENDERBUFFER, gl::DEPTH24_STENCIL8, w, h);
+                    g.framebuffer_renderbuffer(
+                        gl::FRAMEBUFFER,
                         gl::DEPTH_STENCIL_ATTACHMENT,
-                    ),
-                ] {
-                    g.bind_renderbuffer(gl::RENDERBUFFER, Some(b));
-                    g.renderbuffer_storage_multisample(gl::RENDERBUFFER, samples, fmt, w, h);
-                    g.framebuffer_renderbuffer(gl::FRAMEBUFFER, point, gl::RENDERBUFFER, Some(b))
-                }
-                let status = g.check_framebuffer_status(gl::FRAMEBUFFER);
-                let ok = g.get_error() == gl::NO_ERROR && status == gl::FRAMEBUFFER_COMPLETE;
-                while g.get_error() != gl::NO_ERROR {}
+                        gl::RENDERBUFFER,
+                        Some(targets.depth_rb),
+                    );
+                    let status = g.check_framebuffer_status(gl::FRAMEBUFFER);
+                    let complete =
+                        g.get_error() == gl::NO_ERROR && status == gl::FRAMEBUFFER_COMPLETE;
+                    while g.get_error() != gl::NO_ERROR {}
+                    complete
+                } else {
+                    let resolve = match targets.resolve {
+                        Some(f) => f,
+                        None => {
+                            let f = fb()?;
+                            targets.resolve = Some(f);
+                            f
+                        }
+                    };
+                    let color_rb = match targets.color_rb {
+                        Some(r) => r,
+                        None => {
+                            let r = rb()?;
+                            targets.color_rb = Some(r);
+                            r
+                        }
+                    };
+                    if !attach(g, resolve, targets.color, format, w, h) {
+                        continue;
+                    }
+                    g.bind_framebuffer(gl::FRAMEBUFFER, Some(targets.scene));
+                    for (b, fmt, point) in [
+                        (color_rb, format, gl::COLOR_ATTACHMENT0),
+                        (
+                            targets.depth_rb,
+                            gl::DEPTH24_STENCIL8,
+                            gl::DEPTH_STENCIL_ATTACHMENT,
+                        ),
+                    ] {
+                        g.bind_renderbuffer(gl::RENDERBUFFER, Some(b));
+                        g.renderbuffer_storage_multisample(gl::RENDERBUFFER, samples, fmt, w, h);
+                        g.framebuffer_renderbuffer(
+                            gl::FRAMEBUFFER,
+                            point,
+                            gl::RENDERBUFFER,
+                            Some(b),
+                        )
+                    }
+                    let status = g.check_framebuffer_status(gl::FRAMEBUFFER);
+                    let complete =
+                        g.get_error() == gl::NO_ERROR && status == gl::FRAMEBUFFER_COMPLETE;
+                    while g.get_error() != gl::NO_ERROR {}
+                    complete
+                };
                 if ok {
                     eprintln!(
                         "{} {w}x{h} MSAA {samples} format 0x{format:x} shadow {map_size}",
@@ -375,20 +417,18 @@ impl Targets {
         g.delete_framebuffer(self.surface);
         g.delete_texture(self.lock_depth);
         g.delete_framebuffer(self.locks);
-        for f in [
-            self.hair,
-            self.shadow,
-            self.scene,
-            self.resolve,
-            self.output,
-        ] {
+        for f in [self.hair, self.shadow, self.scene, self.output] {
             g.delete_framebuffer(f)
+        }
+        if let Some(resolve) = self.resolve {
+            g.delete_framebuffer(resolve);
         }
         for t in [self.depth, self.color, self.ldr] {
             g.delete_texture(t)
         }
-        for b in [self.color_rb, self.depth_rb] {
-            g.delete_renderbuffer(b)
+        if let Some(color_rb) = self.color_rb {
+            g.delete_renderbuffer(color_rb);
         }
+        g.delete_renderbuffer(self.depth_rb);
     }
 }

@@ -3,8 +3,7 @@
 use crate::{
     core::{
         interaction::Pointers,
-        live_app::{Live, Scene},
-        motion::EXPRESSIONS,
+        live_app::{clamped_render_size, parse_command, Live, Scene},
         pmx::Model,
     },
     renderer::draw_gl::Renderer,
@@ -120,15 +119,7 @@ fn load_gl_context() -> glow::Context {
 }
 
 fn scaled_resolution(w: i32, h: i32) -> (i32, i32) {
-    let wf = w.max(1) as f64;
-    let hf = h.max(1) as f64;
-    let scale = 1.0_f64
-        .min((2_200_000.0 / (wf * hf)).sqrt())
-        .min(3072.0 / wf.max(hf));
-    (
-        (wf * scale).round().max(1.0) as i32,
-        (hf * scale).round().max(1.0) as i32,
-    )
+    clamped_render_size(w as f64, h as f64, 1.0, 2_200_000.0, 3072.0)
 }
 
 struct AndroidApp {
@@ -138,7 +129,6 @@ struct AndroidApp {
     pointers: Pointers,
     surface_size: (i32, i32),
     render_size: (i32, i32),
-    preset: usize,
     tier: usize,
     last_frame: Option<Instant>,
 }
@@ -168,7 +158,6 @@ impl AndroidApp {
             pointers: Pointers::default(),
             surface_size: (1, 1),
             render_size: (1, 1),
-            preset: 0,
             tier: 0,
             last_frame: None,
         })
@@ -248,7 +237,7 @@ impl AndroidApp {
             .map_or_else(|| "OpenGL ES 3.0".to_string(), Renderer::profile);
         format!(
             "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
-            self.preset,
+            self.live.preset_index,
             self.live.scene.lighting,
             m.face,
             m.breeze,
@@ -263,47 +252,15 @@ impl AndroidApp {
     }
 
     fn command(&mut self, cmd: &str) -> Result<String> {
-        let (key, n) = cmd.split_at(cmd.find(|c: char| c.is_ascii_digit()).unwrap_or(cmd.len()));
-        let i = n.parse::<usize>().unwrap_or(0);
-        let l = &mut self.live;
-        let a = &mut l.scene.motion;
-        match key {
-            "face" if i < EXPRESSIONS.len() => {
-                a.face = i;
-                l.paused = false;
-            }
-            "wind" if i < 3 => {
-                a.breeze = i;
-                l.paused = false;
-            }
-            "light" if i < 3 => l.scene.lighting = i,
-            "cam" | "reset" if i < 4 => {
-                self.preset = i;
-                l.preset(i);
-            }
-            "quality" if i < 5 => {
-                self.tier = i;
-                if let Some(renderer) = self.renderer.as_mut() {
-                    unsafe {
-                        renderer.resize(self.render_size, i)?;
-                    }
-                    renderer.set_present_size(self.surface_size);
+        let (key, i) = parse_command(cmd);
+        if !self.live.apply_command(key, i) && key == "quality" && i < 5 {
+            self.tier = i;
+            if let Some(renderer) = self.renderer.as_mut() {
+                unsafe {
+                    renderer.resize(self.render_size, i)?;
                 }
+                renderer.set_present_size(self.surface_size);
             }
-            "auto" => a.eyes.auto = !a.eyes.auto,
-            "look" => a.eyes.look = !a.eyes.look,
-            "motes" => l.particles = !l.particles,
-            "vowel" => {
-                a.eyes.vowel = (a.eyes.vowel + 1) % 6;
-                l.paused = false;
-            }
-            "blink" => {
-                a.eyes.manual = a.t;
-                l.paused = false;
-            }
-            "pause" => l.paused = !l.paused,
-            "state" => (),
-            _ => (),
         }
         Ok(self.state_string())
     }
@@ -320,6 +277,25 @@ fn finish_result(env: JniEnv, res: Result<String>) -> JString {
     }
 }
 
+fn with_app<T>(f: impl FnOnce(&mut AndroidApp) -> Result<T>) -> Result<T> {
+    let mut guard = global_state()
+        .lock()
+        .map_err(|_| anyhow!("state mutex poisoned"))?;
+    let app = guard
+        .0
+        .as_mut()
+        .ok_or_else(|| anyhow!("app not initialized"))?;
+    f(app)
+}
+
+fn jni_try(env: JniEnv, label: &str, f: impl FnOnce() -> Result<String>) -> JString {
+    let res = match catch_unwind(AssertUnwindSafe(f)) {
+        Ok(r) => r,
+        Err(_) => Err(anyhow!("Rust panic in {label}")),
+    };
+    finish_result(env, res)
+}
+
 /// # Safety
 /// Called by the Android ART runtime on the GLSurfaceView GLThread.
 #[no_mangle]
@@ -328,7 +304,7 @@ pub unsafe extern "C" fn Java_com_firefly_viewer_FireflyNative_nativeSurfaceCrea
     _class: JObject,
     assets_dir: JString,
 ) -> JString {
-    let result = catch_unwind(AssertUnwindSafe(|| -> Result<String> {
+    jni_try(env, "nativeSurfaceCreated", || {
         let dir = PathBuf::from(unsafe { jni_to_string(env, assets_dir)? });
         let mut guard = global_state()
             .lock()
@@ -344,11 +320,7 @@ pub unsafe extern "C" fn Java_com_firefly_viewer_FireflyNative_nativeSurfaceCrea
             guard.0 = Some(AndroidApp::open(dir)?);
         }
         Ok(String::new())
-    }));
-    match result {
-        Ok(res) => finish_result(env, res),
-        Err(_) => finish_result(env, Err(anyhow!("Rust panic in nativeSurfaceCreated"))),
-    }
+    })
 }
 
 /// # Safety
@@ -360,21 +332,12 @@ pub unsafe extern "C" fn Java_com_firefly_viewer_FireflyNative_nativeSurfaceChan
     width: c_int,
     height: c_int,
 ) -> JString {
-    let result = catch_unwind(AssertUnwindSafe(|| -> Result<String> {
-        let mut guard = global_state()
-            .lock()
-            .map_err(|_| anyhow!("state mutex poisoned"))?;
-        let app = guard
-            .0
-            .as_mut()
-            .ok_or_else(|| anyhow!("app not initialized"))?;
-        app.ensure_renderer(width, height)?;
-        Ok(app.state_string())
-    }));
-    match result {
-        Ok(res) => finish_result(env, res),
-        Err(_) => finish_result(env, Err(anyhow!("Rust panic in nativeSurfaceChanged"))),
-    }
+    jni_try(env, "nativeSurfaceChanged", || {
+        with_app(|app| {
+            app.ensure_renderer(width, height)?;
+            Ok(app.state_string())
+        })
+    })
 }
 
 /// # Safety
@@ -451,21 +414,10 @@ pub unsafe extern "C" fn Java_com_firefly_viewer_FireflyNative_nativeCommand(
     _class: JObject,
     cmd: JString,
 ) -> JString {
-    let result = catch_unwind(AssertUnwindSafe(|| -> Result<String> {
+    jni_try(env, "nativeCommand", || {
         let text = unsafe { jni_to_string(env, cmd)? };
-        let mut guard = global_state()
-            .lock()
-            .map_err(|_| anyhow!("state mutex poisoned"))?;
-        let app = guard
-            .0
-            .as_mut()
-            .ok_or_else(|| anyhow!("app not initialized"))?;
-        app.command(&text)
-    }));
-    match result {
-        Ok(res) => finish_result(env, res),
-        Err(_) => finish_result(env, Err(anyhow!("Rust panic in nativeCommand"))),
-    }
+        with_app(|app| app.command(&text))
+    })
 }
 
 /// # Safety
@@ -476,28 +428,19 @@ pub unsafe extern "C" fn Java_com_firefly_viewer_FireflyNative_nativeSavePhoto(
     _class: JObject,
     path: JString,
 ) -> JString {
-    let result = catch_unwind(AssertUnwindSafe(|| -> Result<String> {
+    jni_try(env, "nativeSavePhoto", || {
         let target = unsafe { jni_to_string(env, path)? };
-        let guard = global_state()
-            .lock()
-            .map_err(|_| anyhow!("state mutex poisoned"))?;
-        let app = guard
-            .0
-            .as_ref()
-            .ok_or_else(|| anyhow!("app not initialized"))?;
-        let renderer = app
-            .renderer
-            .as_ref()
-            .ok_or_else(|| anyhow!("renderer not ready"))?;
-        unsafe {
-            renderer.save(Path::new(&target))?;
-        }
-        Ok(String::new())
-    }));
-    match result {
-        Ok(res) => finish_result(env, res),
-        Err(_) => finish_result(env, Err(anyhow!("Rust panic in nativeSavePhoto"))),
-    }
+        with_app(|app| {
+            let renderer = app
+                .renderer
+                .as_ref()
+                .ok_or_else(|| anyhow!("renderer not ready"))?;
+            unsafe {
+                renderer.save(Path::new(&target))?;
+            }
+            Ok(String::new())
+        })
+    })
 }
 
 /// # Safety

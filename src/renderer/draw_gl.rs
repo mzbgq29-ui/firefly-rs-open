@@ -1,25 +1,90 @@
 use super::{
     gpu_profile::{texture, Caps, Targets},
-    shaders::{Program, Programs},
+    shaders::{bind_tex, set_f32, set_i32, set_mat, set_res, set_v3, set_v4, Programs},
 };
 use crate::core::{
+    body::BoneXform,
     geom::Packed,
     live_app::{Scene, View},
     pmx::Material,
+    rig,
 };
 use anyhow::{ensure, Result};
 use glam::*;
 use glow::{self as gl, Context, HasContext};
 use std::{collections::HashMap, path::Path};
 
+#[repr(i32)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MaterialKind {
+    Standard = 0,
+    Face = 1,
+    Expr = 2,
+    Eye = 3,
+    Skin = 4,
+    Hair = 5,
+    Hardware = 6,
+    Stocking = 7,
+    Sclera = 8,
+    Brow = 9,
+    Coat = 10,
+    Tie = 11,
+    Shoe = 12,
+    Skirt = 13,
+    Streamer = 15,
+    Bell = 16,
+}
+
+impl MaterialKind {
+    fn from_material(m: &Material) -> Self {
+        match m.name.as_str() {
+            "脸" => Self::Face,
+            "眼睛" | "眼睛1" => Self::Eye,
+            "皮肤" => Self::Skin,
+            "头发" => Self::Hair,
+            "袜子" => Self::Stocking,
+            "眼白" => Self::Sclera,
+            "眉毛" => Self::Brow,
+            "外套" => Self::Coat,
+            "肩带" => Self::Streamer,
+            "背饰铃铛" => Self::Bell,
+            "领带" => Self::Tie,
+            "鞋子" | "鞋子饰" | "鞋子饰内侧" => Self::Shoe,
+            "裙子" | "裙子1" | "裙子内侧" => Self::Skirt,
+            _ if m.tex == "脸.png" || m.tex == "表情.png" => Self::Expr,
+            _ if m.sphere == "mc1.png" => Self::Hardware,
+            _ => Self::Standard,
+        }
+    }
+}
+
+struct MaterialSlot {
+    kind: MaterialKind,
+    cast_depth: bool,
+    has_shell: bool,
+    is_expr: bool,
+    mode: i32,
+    width_shell: f32,
+    ink: Vec4,
+    cull_back: bool,
+    tex_base: gl::Texture,
+    tex_cap: gl::Texture,
+    tex_toon: gl::Texture,
+    index_count: i32,
+    index_offset: i32,
+}
+
 pub struct Renderer {
     g: Context,
     caps: Caps,
     targets: Targets,
     programs: Programs,
-    textures: HashMap<String, gl::Texture>,
+    textures: Vec<gl::Texture>,
+    slots: Vec<MaterialSlot>,
+    vao: gl::VertexArray,
+    ibo: gl::Buffer,
     vbo: gl::Buffer,
-
+    skin_scratch: Vec<BoneXform>,
     vertices: Vec<Packed>,
     light_vp: Mat4,
     shadow_dirty: bool,
@@ -27,7 +92,9 @@ pub struct Renderer {
     key: Vec3,
     lock_view: Mat4,
     present_size: (i32, i32),
+    check_gl_frames: u8,
 }
+
 /// A studio turntable rotates the character relative to the key and backdrop.
 /// Keep the stage upright at steep elevations, never letting the key dip below the floor.
 fn light(mode: usize, view: Mat4) -> Vec3 {
@@ -42,6 +109,7 @@ fn light(mode: usize, view: Mat4) -> Vec3 {
         _ => studio,
     }
 }
+
 fn fit(vertices: &[Packed], sun: Vec3) -> Mat4 {
     let v = Mat4::look_at_rh(sun * 42., Vec3::ZERO, Vec3::Z);
     let mut lo = Vec3::MAX;
@@ -60,27 +128,7 @@ fn fit(vertices: &[Packed], sun: Vec3) -> Mat4 {
         -lo.z + 18.,
     ) * v
 }
-fn kind(m: &Material) -> i32 {
-    match m.name.as_str() {
-        "脸" => 1,
-        "眼睛" | "眼睛1" => 3,
-        "皮肤" => 4,
-        "头发" => 5,
-        "袜子" => 7,
-        "眼白" => 8,
-        "眉毛" => 9,
-        "外套" => 10,
-        "肩带" => 15,
-        "背饰铃铛" => 16,
-        "领带" => 11,
-        "鞋子" | "鞋子饰" | "鞋子饰内侧" => 12,
-        "裙子" | "裙子1" | "裙子内侧" => 13,
 
-        _ if m.tex == "脸.png" || m.tex == "表情.png" => 2,
-        _ if m.sphere == "mc1.png" => 6,
-        _ => 0,
-    }
-}
 unsafe fn upload(
     g: &Context,
     c: &Caps,
@@ -129,6 +177,7 @@ unsafe fn upload(
     ensure!(g.get_error() == gl::NO_ERROR, "texture {name}");
     Ok(t)
 }
+
 impl Renderer {
     pub fn profile(&self) -> String {
         let t = &self.targets;
@@ -145,6 +194,7 @@ impl Renderer {
             t.bloom.len()
         )
     }
+
     // GL objects belong to one context. The event loop keeps it current until teardown.
     /// # Safety
     /// The creating thread must keep this renderer’s GL context current throughout this call.
@@ -163,39 +213,69 @@ impl Renderer {
         );
         let programs = Programs::new(&g)?;
         let targets = Targets::create(&g, &caps, tier, size)?;
-        let mut textures = HashMap::new();
+        let mut tex_map = HashMap::<String, gl::Texture>::new();
         let m = &scene.model;
-        let indices = &m.indices;
+        let mut slots = Vec::with_capacity(m.materials.len());
         for mat in &m.materials {
-            for name in [&mat.tex, &mat.sphere, &mat.toon] {
-                if !textures.contains_key(name) {
-                    textures.insert(name.clone(), upload(&g, &caps, name, &load)?);
+            let mut fetch = |name: &str| -> Result<gl::Texture> {
+                if let Some(&t) = tex_map.get(name) {
+                    return Ok(t);
                 }
-            }
+                let t = upload(&g, &caps, name, &load)?;
+                tex_map.insert(name.to_owned(), t);
+                Ok(t)
+            };
+            let tex_base = fetch(&mat.tex)?;
+            let tex_cap = fetch(&mat.sphere)?;
+            let tex_toon = fetch(&mat.toon)?;
+            let kind = MaterialKind::from_material(mat);
+            let width_shell = mat.width
+                * match kind {
+                    MaterialKind::Face => 1.26,
+                    MaterialKind::Hair => 1.81,
+                    MaterialKind::Stocking => 1.79,
+                    _ => 1.64,
+                };
+            slots.push(MaterialSlot {
+                kind,
+                cast_depth: mat.flags & 4 != 0,
+                has_shell: mat.flags & 16 != 0,
+                is_expr: mat.name == "表情",
+                mode: mat.mode as i32,
+                width_shell,
+                ink: mat.edge,
+                cull_back: mat.flags & 1 == 0 || kind == MaterialKind::Streamer,
+                tex_base,
+                tex_cap,
+                tex_toon,
+                index_count: mat.range.len() as i32,
+                index_offset: (mat.range.start * 4) as i32,
+            });
         }
+        let textures: Vec<gl::Texture> = tex_map.into_values().collect();
         let vao = g.create_vertex_array().map_err(anyhow::Error::msg)?;
         g.bind_vertex_array(Some(vao));
         let ibo = g.create_buffer().map_err(anyhow::Error::msg)?;
         g.bind_buffer(gl::ELEMENT_ARRAY_BUFFER, Some(ibo));
         g.buffer_data_u8_slice(
             gl::ELEMENT_ARRAY_BUFFER,
-            bytemuck::cast_slice(indices),
+            bytemuck::cast_slice(&m.indices),
             gl::STATIC_DRAW,
         );
         let vbo = g.create_buffer().map_err(anyhow::Error::msg)?;
         g.bind_buffer(gl::ARRAY_BUFFER, Some(vbo));
-        let mut at = 0;
-        for (i, n) in [3, 3, 2, 3, 3, 1].into_iter().enumerate() {
-            g.enable_vertex_attrib_array(i as u32);
-            g.vertex_attrib_pointer_f32(
-                i as u32,
-                n,
-                gl::FLOAT,
-                false,
-                std::mem::size_of::<Packed>() as i32,
-                at,
-            );
-            at += 4 * n;
+        let stride = std::mem::size_of::<Packed>() as i32;
+        debug_assert_eq!(stride, 48);
+        for (i, n, ty, norm, offset) in [
+            (0u32, 3, gl::FLOAT, false, 0),
+            (1, 3, gl::SHORT, true, 24),
+            (2, 2, gl::FLOAT, false, 12),
+            (3, 3, gl::SHORT, true, 32),
+            (4, 3, gl::SHORT, true, 40),
+            (5, 1, gl::FLOAT, false, 20),
+        ] {
+            g.enable_vertex_attrib_array(i);
+            g.vertex_attrib_pointer_f32(i, n, ty, norm, stride, offset);
         }
         g.front_face(gl::CW);
         if !cfg!(target_arch = "wasm32") && !g.version().is_embedded {
@@ -207,20 +287,26 @@ impl Renderer {
             targets,
             programs,
             textures,
+            slots,
+            vao,
+            ibo,
             vbo,
-
-            vertices: vec![],
+            skin_scratch: Vec::with_capacity(m.bones.len()),
+            vertices: Vec::with_capacity(m.vertices.len()),
             light_vp: Mat4::IDENTITY,
             shadow_dirty: true,
             lighting: 0,
             key: Vec3::ZERO,
             lock_view: Mat4::ZERO,
             present_size: size,
+            check_gl_frames: 4,
         })
     }
+
     pub fn set_present_size(&mut self, size: (i32, i32)) {
         self.present_size = size;
     }
+
     /// # Safety
     /// The creating thread must keep this renderer’s GL context current throughout this call.
     pub unsafe fn resize(&mut self, size: (i32, i32), tier: usize) -> Result<()> {
@@ -228,85 +314,143 @@ impl Renderer {
         std::mem::replace(&mut self.targets, new).delete(&self.g);
         self.present_size = size;
         self.shadow_dirty = true;
+        self.check_gl_frames = 4;
         Ok(())
     }
-    unsafe fn lighting(&self, s: &Program, v: &View) {
+
+    /// # Safety
+    /// The creating thread must keep this renderer’s GL context current throughout this call.
+    pub unsafe fn destroy(self) {
         let g = &self.g;
-        let t = &self.targets;
-        s.bind(g);
-        s.mat(g, "lightVP", self.light_vp);
-        s.v3(g, "light", self.key);
-        s.int(g, "environment", self.lighting as i32);
-        s.v3(g, "eye", v.eye);
-        s.int(g, "taps", [0, 16, 16, 8, 4][t.tier]);
-        s.sampler(g, "depthMap", 3, t.depth)
+        self.targets.delete(g);
+        self.programs.delete(g);
+        for tex in self.textures {
+            g.delete_texture(tex);
+        }
+        g.delete_buffer(self.vbo);
+        g.delete_buffer(self.ibo);
+        g.delete_vertex_array(self.vao);
     }
+
     unsafe fn draw(&self, scene: &Scene, pass: Pass) {
         let g = &self.g;
+        if matches!(pass, Pass::Depth | Pass::Hair | Pass::Surface) {
+            let mut pending: Option<(i32, i32)> = None;
+            for (i, slot) in self.slots.iter().enumerate() {
+                if slot.index_count == 0 {
+                    continue;
+                }
+                let transparent = scene.motion.pose.colors[i].w < 0.999 || slot.is_expr;
+                let include = match pass {
+                    Pass::Hair => slot.kind == MaterialKind::Hair,
+                    Pass::Surface => {
+                        !transparent
+                            && !matches!(
+                                slot.kind,
+                                MaterialKind::Expr
+                                    | MaterialKind::Eye
+                                    | MaterialKind::Sclera
+                                    | MaterialKind::Brow
+                            )
+                    }
+                    Pass::Depth => !transparent && slot.cast_depth,
+                    _ => unreachable!(),
+                };
+                if !include {
+                    continue;
+                }
+                if let Some((off, cnt)) = pending {
+                    if off + cnt * 4 == slot.index_offset {
+                        pending = Some((off, cnt + slot.index_count));
+                        continue;
+                    }
+                    g.draw_elements(gl::TRIANGLES, cnt, gl::UNSIGNED_INT, off);
+                }
+                pending = Some((slot.index_offset, slot.index_count));
+            }
+            if let Some((off, cnt)) = pending {
+                g.draw_elements(gl::TRIANGLES, cnt, gl::UNSIGNED_INT, off);
+            }
+            return;
+        }
+
         let n = &self.programs.npr;
-        for (i, mat) in scene.model.materials.iter().enumerate() {
+        set_i32(g, n.overlay.as_ref(), i32::from(pass == Pass::Brow));
+        if pass == Pass::Shell {
+            g.enable(gl::CULL_FACE);
+            g.cull_face(gl::FRONT);
+        } else {
+            set_f32(g, n.width.as_ref(), 0.);
+        }
+        let mut last_tex: [Option<gl::Texture>; 3] = [None; 3];
+        let mut last_cull: Option<u8> = None;
+        let mut last_stencil: Option<(u32, i32, u32)> = None;
+
+        for (i, slot) in self.slots.iter().enumerate() {
             let tint = scene.motion.pose.colors[i];
-            let transparent = tint.w < 0.999 || mat.name == "表情";
-            let k = kind(mat);
+            let transparent = tint.w < 0.999 || slot.is_expr;
             match pass {
-                Pass::Hair if k != 5 => continue,
-                Pass::Brow if k != 9 => continue,
-                Pass::Surface if transparent || matches!(k, 2 | 3 | 8 | 9) => continue,
-                Pass::Depth if transparent || mat.flags & 4 == 0 => continue,
-                Pass::Shell if transparent || mat.flags & 16 == 0 => continue,
+                Pass::Brow if slot.kind != MaterialKind::Brow => continue,
+                Pass::Shell if transparent || !slot.has_shell => continue,
                 Pass::Solid if transparent => continue,
                 Pass::Alpha if !transparent => continue,
                 _ => (),
             }
             if pass == Pass::Solid {
-                let mask = i32::from(k == 5) | (i32::from(k == 15) << 1);
-                g.stencil_func(gl::ALWAYS, mask, 0xff);
+                let mask = i32::from(slot.kind == MaterialKind::Hair)
+                    | (i32::from(slot.kind == MaterialKind::Streamer) << 1);
+                let state = (gl::ALWAYS, mask, 0xff);
+                if last_stencil != Some(state) {
+                    g.stencil_func(state.0, state.1, state.2);
+                    last_stencil = Some(state);
+                }
             } else if pass == Pass::Shell {
-                if k == 15 {
-                    g.stencil_func(gl::EQUAL, 0, 0x02);
+                let state = if slot.kind == MaterialKind::Streamer {
+                    (gl::EQUAL, 0, 0x02)
                 } else {
-                    g.stencil_func(gl::ALWAYS, 0, 0);
+                    (gl::ALWAYS, 0, 0)
+                };
+                if last_stencil != Some(state) {
+                    g.stencil_func(state.0, state.1, state.2);
+                    last_stencil = Some(state);
                 }
             }
-            if !matches!(pass, Pass::Depth | Pass::Hair | Pass::Surface) {
-                n.int(g, "overlay", i32::from(pass == Pass::Brow));
-                if pass == Pass::Shell {
-                    g.enable(gl::CULL_FACE);
-                    g.cull_face(gl::FRONT)
-                } else if mat.flags & 1 == 0 || k == 15 {
-                    g.enable(gl::CULL_FACE);
-                    g.cull_face(gl::BACK)
-                } else {
-                    g.disable(gl::CULL_FACE)
+            if pass != Pass::Shell {
+                let mode = u8::from(slot.cull_back);
+                if last_cull != Some(mode) {
+                    if slot.cull_back {
+                        g.enable(gl::CULL_FACE);
+                        g.cull_face(gl::BACK);
+                    } else {
+                        g.disable(gl::CULL_FACE);
+                    }
+                    last_cull = Some(mode);
                 }
-                let width = if pass == Pass::Shell {
-                    mat.width
-                        * match k {
-                            1 => 1.26,
-                            5 => 1.81,
-                            7 => 1.79,
-                            _ => 1.64,
-                        }
-                } else {
-                    0.
-                };
-                n.float(g, "width", width);
-                n.v4(g, "ink", mat.edge);
-                n.v4(g, "tint", tint);
-                n.int(g, "kind", k);
-                n.int(g, "mode", mat.mode as i32);
-                n.sampler(g, "baseMap", 0, self.textures[&mat.tex]);
-                n.sampler(g, "capMap", 1, self.textures[&mat.sphere]);
-                n.sampler(g, "toonMap", 2, self.textures[&mat.toon]);
+            } else {
+                set_f32(g, n.width.as_ref(), slot.width_shell);
+            }
+            set_v4(g, n.ink.as_ref(), slot.ink);
+            set_v4(g, n.tint.as_ref(), tint);
+            set_i32(g, n.kind.as_ref(), slot.kind as i32);
+            set_i32(g, n.mode.as_ref(), slot.mode);
+            for (unit, tex) in [slot.tex_base, slot.tex_cap, slot.tex_toon]
+                .into_iter()
+                .enumerate()
+            {
+                if last_tex[unit] != Some(tex) {
+                    bind_tex(g, unit as u32, tex);
+                    last_tex[unit] = Some(tex);
+                }
             }
             g.draw_elements(
                 gl::TRIANGLES,
-                mat.range.len() as i32,
+                slot.index_count,
                 gl::UNSIGNED_INT,
-                (mat.range.start * 4) as i32,
-            )
+                slot.index_offset,
+            );
         }
     }
+
     /// # Safety
     /// The creating thread must keep this renderer’s GL context current throughout this call.
     pub unsafe fn frame(
@@ -322,12 +466,10 @@ impl Renderer {
         let (w, h) = t.size;
         let p = &self.programs;
         if dirty || self.vertices.is_empty() {
-            scene.pack(&mut self.vertices);
-
+            scene.pack_with_scratch(&mut self.skin_scratch, &mut self.vertices);
             let bytes = bytemuck::cast_slice(&self.vertices);
             g.bind_buffer(gl::ARRAY_BUFFER, Some(self.vbo));
-            g.buffer_data_size(gl::ARRAY_BUFFER, bytes.len() as i32, gl::STREAM_DRAW);
-            g.buffer_sub_data_u8_slice(gl::ARRAY_BUFFER, 0, bytes);
+            g.buffer_data_u8_slice(gl::ARRAY_BUFFER, bytes, gl::STREAM_DRAW);
             self.shadow_dirty = true;
         }
         g.depth_mask(true);
@@ -339,16 +481,17 @@ impl Renderer {
             g.enable(gl::DEPTH_TEST);
             g.disable(gl::CULL_FACE);
             g.clear(gl::DEPTH_BUFFER_BIT);
-            p.depth.bind(g);
-            p.depth.mat(g, "vp", v.vp);
+            g.use_program(Some(p.depth.handle));
+            set_mat(g, p.depth.vp.as_ref(), v.vp);
             self.draw(scene, Pass::Hair);
             // Separate depth-only target, never attached while sampling in the color pass.
             g.bind_framebuffer(gl::FRAMEBUFFER, Some(t.surface));
             g.clear(gl::DEPTH_BUFFER_BIT);
             self.draw(scene, Pass::Surface);
         }
-        let head = scene.motion.pose.skin[15];
-        let inv_head = Mat4::from_rotation_translation(head.q, head.t).inverse();
+        let head = scene.motion.pose.skin[rig::HEAD];
+        let inv = head.inverse();
+        let inv_head = Mat4::from_rotation_translation(inv.q, inv.t);
         let center = head.point(vec3(0., -0.42, 18.85));
         let sun = light(scene.lighting, v.view);
         let hair_light = (head.q * Vec3::NEG_Y + sun * 0.44).normalize();
@@ -367,52 +510,59 @@ impl Renderer {
             g.enable(gl::CULL_FACE);
             g.cull_face(gl::BACK);
             g.clear(gl::DEPTH_BUFFER_BIT);
-            p.depth.bind(g);
-            p.depth.mat(g, "vp", self.light_vp);
+            g.use_program(Some(p.depth.handle));
+            set_mat(g, p.depth.vp.as_ref(), self.light_vp);
             self.draw(scene, Pass::Depth);
             // Only hair participates in the tightly fitted, head-relative shadow map.
             g.bind_framebuffer(gl::FRAMEBUFFER, Some(t.hair));
             g.viewport(0, 0, t.hair_size, t.hair_size);
             g.disable(gl::CULL_FACE);
             g.clear(gl::DEPTH_BUFFER_BIT);
-            p.depth.mat(g, "vp", hair_vp);
+            set_mat(g, p.depth.vp.as_ref(), hair_vp);
             self.draw(scene, Pass::Hair);
-            self.shadow_dirty = false
+            self.shadow_dirty = false;
         }
+        let taps = [0, 16, 16, 8, 4][t.tier];
+        let horizon_ndc = 0.5 + 0.5 * v.vp.project_point3(vec3(0., 0., 5.47)).y;
+
         g.viewport(0, 0, w, h);
         g.bind_framebuffer(gl::FRAMEBUFFER, Some(t.scene));
         g.stencil_mask(0xff);
         g.clear(gl::DEPTH_BUFFER_BIT | gl::STENCIL_BUFFER_BIT);
         g.disable(gl::DEPTH_TEST);
         g.disable(gl::CULL_FACE);
-        self.lighting(&p.stage, v);
-        p.stage.mat(g, "inverseVP", v.vp.inverse());
-        p.stage.resolution(g, t.size);
+        g.use_program(Some(p.stage.handle));
+        set_mat(g, p.stage.light_vp.as_ref(), self.light_vp);
+        set_v3(g, p.stage.light.as_ref(), self.key);
+        set_i32(g, p.stage.environment.as_ref(), self.lighting as i32);
+        set_v3(g, p.stage.eye.as_ref(), v.eye);
+        set_i32(g, p.stage.taps.as_ref(), taps);
+        bind_tex(g, 3, t.depth);
+        set_mat(g, p.stage.inverse_vp.as_ref(), v.vp.inverse());
+        set_res(g, p.stage.resolution.as_ref(), t.size);
         let axes = v.view.transpose().x_axis.truncate();
-        p.stage.v3(g, "sideAxis", axes);
-        p.stage.float(g, "phase", axes.y.atan2(axes.x));
-        p.stage.float(
-            g,
-            "horizon",
-            (0.5 + 0.5 * v.vp.project_point3(vec3(0., 0., 5.47)).y).clamp(-0.3, 0.54),
-        );
+        set_v3(g, p.stage.side_axis.as_ref(), axes);
+        set_f32(g, p.stage.phase.as_ref(), axes.y.atan2(axes.x));
+        set_f32(g, p.stage.horizon.as_ref(), horizon_ndc.clamp(-0.3, 0.54));
         g.draw_arrays(gl::TRIANGLES, 0, 3);
+
         g.enable(gl::DEPTH_TEST);
-        self.lighting(&p.npr, v);
-        p.npr.mat(g, "view", v.view);
-        p.npr.mat(g, "vp", v.vp);
-        p.npr.resolution(g, t.size);
-        p.npr.mat(g, "invHead", inv_head);
-        p.npr.mat(g, "hairVP", hair_vp);
-        p.npr.sampler(g, "hairMap", 4, t.hair_depth);
-        p.npr.sampler(g, "lockMap", 5, t.lock_depth);
-        p.npr.sampler(g, "surfaceDepth", 6, t.surface_depth);
-        p.npr.float(g, "focal", v.focal);
-        p.npr.float(
-            g,
-            "horizonY",
-            (0.5 + 0.5 * v.vp.project_point3(vec3(0., 0., 5.47)).y) * h as f32,
-        );
+        g.use_program(Some(p.npr.handle));
+        set_mat(g, p.npr.light_vp.as_ref(), self.light_vp);
+        set_v3(g, p.npr.light.as_ref(), self.key);
+        set_i32(g, p.npr.environment.as_ref(), self.lighting as i32);
+        set_v3(g, p.npr.eye.as_ref(), v.eye);
+        set_i32(g, p.npr.taps.as_ref(), taps);
+        set_mat(g, p.npr.view.as_ref(), v.view);
+        set_mat(g, p.npr.vp.as_ref(), v.vp);
+        set_res(g, p.npr.resolution.as_ref(), t.size);
+        set_mat(g, p.npr.inv_head.as_ref(), inv_head);
+        set_mat(g, p.npr.hair_vp.as_ref(), hair_vp);
+        bind_tex(g, 4, t.hair_depth);
+        bind_tex(g, 5, t.lock_depth);
+        bind_tex(g, 6, t.surface_depth);
+        set_f32(g, p.npr.focal.as_ref(), v.focal);
+        set_f32(g, p.npr.horizon_y.as_ref(), horizon_ndc * h as f32);
         g.enable(gl::STENCIL_TEST);
         g.stencil_op(gl::KEEP, gl::KEEP, gl::REPLACE);
 
@@ -438,50 +588,50 @@ impl Renderer {
         g.disable(gl::CULL_FACE);
         if motes {
             g.blend_func(gl::ONE, gl::ONE);
-            p.motes.bind(g);
-            p.motes.mat(g, "vp", v.vp);
-            p.motes.resolution(g, t.size);
-            p.motes.int(g, "environment", self.lighting as i32);
-            p.motes.float(
+            g.use_program(Some(p.motes.handle));
+            set_mat(g, p.motes.vp.as_ref(), v.vp);
+            set_res(g, p.motes.resolution.as_ref(), t.size);
+            set_i32(g, p.motes.environment.as_ref(), self.lighting as i32);
+            set_f32(
                 g,
-                "time",
+                p.motes.time.as_ref(),
                 scene.motion.phase.map_or(scene.motion.t, |a| 1.5 * a.sin()),
             );
-            p.motes.float(g, "wind", scene.motion.breeze as f32);
+            set_f32(g, p.motes.wind.as_ref(), scene.motion.breeze as f32);
             g.draw_arrays(gl::TRIANGLES, 0, 6 * 172);
         }
         g.disable(gl::BLEND);
         g.disable(gl::DEPTH_TEST);
         g.depth_mask(true);
-        let blit = |dst| {
-            g.bind_framebuffer(gl::DRAW_FRAMEBUFFER, dst);
-            g.blit_framebuffer(0, 0, w, h, 0, 0, w, h, gl::COLOR_BUFFER_BIT, gl::NEAREST)
-        };
-        blit(Some(t.resolve));
-        p.bloom.bind(g);
+        if let Some(resolve) = t.resolve {
+            g.bind_framebuffer(gl::READ_FRAMEBUFFER, Some(t.scene));
+            g.bind_framebuffer(gl::DRAW_FRAMEBUFFER, Some(resolve));
+            g.blit_framebuffer(0, 0, w, h, 0, 0, w, h, gl::COLOR_BUFFER_BIT, gl::NEAREST);
+            #[cfg(target_os = "android")]
+            g.invalidate_framebuffer(
+                gl::READ_FRAMEBUFFER,
+                &[gl::COLOR_ATTACHMENT0, gl::DEPTH_STENCIL_ATTACHMENT],
+            );
+        }
+        g.use_program(Some(p.bloom.handle));
         let mut src = t.color;
         for (i, level) in t.bloom.iter().enumerate() {
             g.bind_framebuffer(gl::FRAMEBUFFER, Some(level.buffer));
             g.viewport(0, 0, level.w, level.h);
-            p.bloom.sampler(g, "sourceMap", 0, src);
-            p.bloom.int(g, "extractLight", i32::from(i == 0));
+            bind_tex(g, 0, src);
+            set_i32(g, p.bloom.extract_light.as_ref(), i32::from(i == 0));
             g.draw_arrays(gl::TRIANGLES, 0, 3);
             src = level.tex;
         }
         g.viewport(0, 0, w, h);
         g.bind_framebuffer(gl::FRAMEBUFFER, Some(t.output));
-        p.post.bind(g);
-        p.post.sampler(g, "scene", 0, t.color);
-        for (i, (level, key)) in t
-            .bloom
-            .iter()
-            .zip(["glowA", "glowB", "glowC", "glowD", "glowE"])
-            .enumerate()
-        {
-            p.post.sampler(g, key, 1 + i as u32, level.tex)
+        g.use_program(Some(p.post.handle));
+        bind_tex(g, 0, t.color);
+        for (i, level) in t.bloom.iter().enumerate() {
+            bind_tex(g, 1 + i as u32, level.tex);
         }
-        p.post.int(g, "hdr", i32::from(!t.bloom.is_empty()));
-        p.post.int(g, "radius", [0, 2, 1, 1, 0][t.tier]);
+        set_i32(g, p.post.hdr.as_ref(), i32::from(!t.bloom.is_empty()));
+        set_i32(g, p.post.radius.as_ref(), [0, 2, 1, 1, 0][t.tier]);
         g.draw_arrays(gl::TRIANGLES, 0, 3);
         if present {
             let (pw, ph) = self.present_size;
@@ -494,10 +644,16 @@ impl Renderer {
             };
             g.blit_framebuffer(0, 0, w, h, 0, 0, pw, ph, gl::COLOR_BUFFER_BIT, filter);
         }
-        let error = g.get_error();
-        ensure!(error == gl::NO_ERROR, "frame GL error {error:x}");
+        if cfg!(debug_assertions) || self.check_gl_frames > 0 {
+            if self.check_gl_frames > 0 {
+                self.check_gl_frames -= 1;
+            }
+            let error = g.get_error();
+            ensure!(error == gl::NO_ERROR, "frame GL error {error:x}");
+        }
         Ok(())
     }
+
     /// # Safety
     /// The creating thread must keep this renderer’s GL context current throughout this call.
     pub unsafe fn save(&self, path: &Path) -> Result<()> {
@@ -526,6 +682,7 @@ impl Renderer {
         Ok(())
     }
 }
+
 #[derive(PartialEq, Eq, Clone, Copy)]
 enum Pass {
     Surface,

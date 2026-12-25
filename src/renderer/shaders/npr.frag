@@ -239,25 +239,38 @@ void main(){
  if(a.a<.015)discard;
  vec3 n=normalize(N+vec3(0.,0.,1e-7));
  vec3 v=normalize(eye-P);
- vec3 hp=(invHead*vec4(P,1.)).xyz;
- vec3 V=mat3(invHead)*v;
  if(kind!=1&&dot(v,n)<0.)n=-n;
  float x=dot(n,light);
  if(width>0.){
     frag=vec4(grade(outline(a.rgb,x)),ink.a*a.a);return;
  }
  if(overlay==1){
+    vec3 hp=(invHead*vec4(P,1.)).xyz;
+    vec3 V=mat3(invHead)*v;
     if(hp.z<18.89||uv.x>.71||V.y>-.53||hp.x*V.x<-.34)discard;
     frag=vec4(grade(vec3(.18,.086,.069)),.51*smoothstep(.55,.91,-V.y));return;
  }
  vec3 c;
- if(kind==1)c=face(a.rgb,hp,mat3(invHead)*light,V);
+ if(kind==1){
+    vec3 hp=(invHead*vec4(P,1.)).xyz;
+    vec3 V=mat3(invHead)*v;
+    c=face(a.rgb,hp,mat3(invHead)*light,V);
+ }
  else if(kind==2)c=a.rgb;
- else if(kind==9)c=hp.z>18.89?vec3(.212,.098,.065):a.rgb+vec3(.027,.011,.007);
- else if(kind==3||kind==8)c=eyes(a.rgb,hp);
+ else if(kind==9){
+    vec3 hp=(invHead*vec4(P,1.)).xyz;
+    c=hp.z>18.89?vec3(.212,.098,.065):a.rgb+vec3(.027,.011,.007);
+ }
+ else if(kind==3||kind==8){
+    vec3 hp=(invHead*vec4(P,1.)).xyz;
+    c=eyes(a.rgb,hp);
+ }
  else{
     float vis=visibility(P,x);
-    if(kind==5)c=hair(a.rgb,hp,v,x,vis);
+    if(kind==5){
+       vec3 hp=(invHead*vec4(P,1.)).xyz;
+       c=hair(a.rgb,hp,v,x,vis);
+    }
     else c=cloth(a.rgb,n,v,x,vis);
     if(kind!=4)c=silhouette(n,c,x);
  }

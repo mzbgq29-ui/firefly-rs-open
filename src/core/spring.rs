@@ -1,29 +1,47 @@
-use super::{body::Pose, pmx::Model};
+use super::{body::Pose, pmx::Model, rig};
 use glam::*;
+
+const RIBBON_CURVE: [f32; 14] = [
+    0., -0.018, -0.065, -0.135, -0.138, -0.111, -0.085, -0.046, -0.021, -0.01, 0.013, 0.024, 0.03,
+    0.,
+];
+const RIBBON_DRAW: [f32; 14] = [
+    0., 0.036, 0.079, 0.102, 0.083, 0.055, 0.034, 0.006, -0.021, -0.035, -0.052, -0.04, -0.019, 0.,
+];
+
 struct Strand {
     index: usize,
     angle: Vec2,
     velocity: Vec2,
+    side: f32,
     gain: f32,
     phase: f32,
+    push_gain: Vec2,
+    gust_radial: Vec2,
+    ribbon_rest: Option<Quat>,
+    stiffness: f32,
+    damping: f32,
 }
+
 pub struct Wind {
     pub strength: f32,
     pub gust: f32,
     pub direction: f32,
 }
+
 pub struct Springs {
     strands: Vec<Strand>,
     last: Vec3,
     speed: Vec3,
     ready: bool,
 }
+
 impl Springs {
     pub fn new(m: &Model) -> Self {
-        let mut strands = vec![];
+        let mut strands = Vec::new();
         for (index, b) in m.bones.iter().enumerate() {
             let name = &b.name;
-            let gain = if name.starts_with("qz") {
+            let mut gain = if name.starts_with("qz") {
                 0.32
             } else if name.starts_with("wt") || name.starts_with("Coat") {
                 0.23
@@ -41,13 +59,51 @@ impl Springs {
             } else {
                 continue;
             };
+            let side = b.p.x.signum();
+            let ribbon_rest = if (rig::RIBBON_START..rig::RIBBON_END).contains(&index) {
+                let link = (index - rig::RIBBON_START) % 14;
+                gain *= 0.55;
+                Some(
+                    Quat::from_rotation_x(RIBBON_CURVE[link])
+                        * Quat::from_rotation_y(side * RIBBON_DRAW[link]),
+                )
+            } else {
+                None
+            };
+            let (push_gain, gust_radial) = if name.starts_with("hf") {
+                (vec2(0.025, -0.066), Vec2::ZERO)
+            } else if name.contains("jd") || name.starts_with("Coat") {
+                (vec2(0.022, -0.052), Vec2::ZERO)
+            } else if name.starts_with("Butterfly") {
+                (vec2(0.082, -0.24), Vec2::ZERO)
+            } else if name.starts_with("Hair") {
+                (vec2(0.02, -0.093), Vec2::ZERO)
+            } else if name.contains("hb") || name.contains("xd") || name.contains("sdb") {
+                (vec2(0.032, -0.092), Vec2::ZERO)
+            } else if name.starts_with("wt") {
+                (vec2(0.009, -0.012), Vec2::ZERO)
+            } else if name.starts_with("qz_0_") {
+                let radial = vec2(b.p.y + 0.32, -b.p.x).normalize_or_zero();
+                (radial * 0.13 + vec2(0.048, -0.102), radial * 0.10)
+            } else {
+                (Vec2::ZERO, Vec2::ZERO)
+            };
+            // Roots respond first. Long ends follow with more inertia.
+            let trail = ((17. - b.p.z) / 8.).clamp(0., 1.);
+            let rate = 12.4 - 4.35 * trail;
             strands.push(Strand {
                 index,
                 angle: Vec2::ZERO,
                 velocity: Vec2::ZERO,
+                side,
                 gain,
                 phase: b.p.z * 0.53 + b.p.x * 0.19,
-            })
+                push_gain,
+                gust_radial,
+                ribbon_rest,
+                stiffness: rate * rate / 60.,
+                damping: rate * 1.36 / 60.,
+            });
         }
         Self {
             strands,
@@ -56,86 +112,58 @@ impl Springs {
             ready: false,
         }
     }
+
     pub fn step(&mut self, m: &Model, p: &mut Pose, t: f32, cycle: Option<f32>, field: Wind) {
-        let head = p.joint(m, 15);
+        let head = p.joint(m, rig::HEAD);
         let speed = if self.ready {
             (head - self.last) * 60.
         } else {
             Vec3::ZERO
         };
-        let accel = p.skin[2].q.conjugate() * ((speed - self.speed) * 60.).clamp_length_max(20.);
+        let accel =
+            p.skin[rig::CENTER].q.conjugate() * ((speed - self.speed) * 60.).clamp_length_max(20.);
         self.ready = true;
         self.last = head;
         self.speed = speed;
         // Drape is inherited from the rib cage, not the lifting clavicle.
         // Release the authored outward fan gradually over the first links.
-        for start in [312, 326] {
+        let stable = p.skin[rig::CENTER].q.slerp(p.skin[rig::CHEST].q, 0.39);
+        for start in rig::RIBBON_ROOTS {
             let parent = m.bones[start].parent;
-            let stable = p.skin[2].q.slerp(p.skin[12].q, 0.39);
             p.local[start].q = p.skin[parent].q.conjugate() * stable;
         }
+        let f_base = cycle.map_or(t * 2.3, |a| 2. * a);
+        let cos_base = cycle.map_or(t * 1.84, |a| a);
+        let fast_base = cycle.map_or(t * 4., |a| 4. * a);
+        let flutter_base = cycle.map_or(t * 7.52, |a| 7. * a);
+        let air_base = field.strength * (0.045 + 0.032 * cycle.unwrap_or(0.96 * t).sin());
+        let accel_term = vec2(-accel.y, accel.x) * 0.0018;
         for s in &mut self.strands {
-            let f = cycle.map_or(t * 2.3, |a| 2. * a) + s.phase;
+            let f = f_base + s.phase;
             let wind = vec2(
                 0.005 * f.sin(),
-                0.009 * cycle.map_or(f * 0.8, |a| a + 0.8 * s.phase).cos()
-                    + 0.004 * (cycle.map_or(t * 4., |a| 4. * a) + s.phase).sin(),
+                0.009 * (cos_base + 0.8 * s.phase).cos() + 0.004 * (fast_base + s.phase).sin(),
             );
-            let b = &m.bones[s.index];
-            let side = b.p.x.signum();
-            let proximity = (1. - (field.direction - side * 0.34).abs()).clamp(0.15, 1.);
+            let proximity = (1. - (field.direction - s.side * 0.34).abs()).clamp(0.15, 1.);
             let gust = field.gust * proximity;
-            let mut goal = (wind * field.strength
-                + vec2(-accel.y, accel.x) * 0.0018
-                + vec2(0.025, -0.033 * side) * gust)
-                * s.gain;
+            let mut goal =
+                (wind * field.strength + accel_term + vec2(0.025, -0.033 * s.side) * gust) * s.gain;
             // Counter the outward fan of the authored shoulder ribbons in rest pose.
-            if (312..340).contains(&s.index) {
-                let link = (s.index - 312) % 14;
-                let curve = [
-                    0., -0.018, -0.065, -0.135, -0.138, -0.111, -0.085, -0.046, -0.021, -0.01,
-                    0.013, 0.024, 0.03, 0.,
-                ];
-                let draw = [
-                    0., 0.036, 0.079, 0.102, 0.083, 0.055, 0.034, 0.006, -0.021, -0.035, -0.052,
-                    -0.04, -0.019, 0.,
-                ];
-                p.local[s.index].q *=
-                    Quat::from_rotation_x(curve[link]) * Quat::from_rotation_y(side * draw[link]);
-                goal *= 0.55;
+            if let Some(rest) = s.ribbon_rest {
+                p.local[s.index].q *= rest;
             }
             // Soft lateral waves travel down the longer strands.
-            let air =
-                field.strength * (0.045 + 0.032 * cycle.unwrap_or(0.96 * t).sin()) + gust * 0.16;
-            let flutter = 1. + 0.115 * (cycle.map_or(t * 7.52, |a| 7. * a) + s.phase).sin();
+            let air = air_base + gust * 0.16;
+            let flutter = 1. + 0.115 * (flutter_base + s.phase).sin();
             let push = air * flutter;
-            let name = &b.name;
-            if name.starts_with("hf") {
-                goal += vec2(0.025, -0.066) * push
-            } else if name.contains("jd") || name.starts_with("Coat") {
-                goal += vec2(0.022, -0.052) * push
-            } else if name.starts_with("Butterfly") {
-                goal += vec2(0.082, -0.24) * push
-            } else if name.starts_with("Hair") {
-                goal += vec2(0.02, -0.093) * push
-            } else if name.contains("hb") || name.contains("xd") || name.contains("sdb") {
-                goal += vec2(0.032, -0.092) * push
-            } else if name.starts_with("wt") {
-                goal += vec2(0.009, -0.012) * push
-            } else if name.starts_with("qz_0_") {
-                let radial = vec2(b.p.y + 0.32, -b.p.x).normalize_or_zero();
-                goal += radial * (0.13 * push + 0.10 * gust) + vec2(0.048, -0.102) * push;
-            }
-            // Roots respond first. Long ends follow with more inertia.
-            let trail = ((17. - b.p.z) / 8.).clamp(0., 1.);
-            let rate = 12.4 - 4.35 * trail;
-            s.velocity += ((goal - s.angle) * (rate * rate) - s.velocity * (rate * 1.36)) / 60.;
+            goal += s.push_gain * push + s.gust_radial * gust;
+            s.velocity += (goal - s.angle) * s.stiffness - s.velocity * s.damping;
             s.angle += s.velocity / 60.;
-            if (312..340).contains(&s.index) {
+            if s.ribbon_rest.is_some() {
                 s.angle = s.angle.clamp(vec2(-0.029, -0.057), vec2(0.056, 0.057));
             }
             p.local[s.index].q *=
-                Quat::from_rotation_x(s.angle.x) * Quat::from_rotation_y(s.angle.y)
+                Quat::from_rotation_x(s.angle.x) * Quat::from_rotation_y(s.angle.y);
         }
     }
 }

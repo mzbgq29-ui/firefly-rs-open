@@ -2,7 +2,7 @@ use firefly::{core, renderer};
 mod native;
 use crate::core::{
     live_app::PRESETS,
-    motion::{FACES, WINDS},
+    motion::{FACES, LIGHTINGS, WINDS},
 };
 use anyhow::{bail, ensure, Context, Result};
 use renderer::QUALITY;
@@ -94,7 +94,7 @@ fn main() -> Result<()> {
                     "size 32..8192"
                 )
             }
-            "--lighting" => opts.lighting = choice(&["studio", "golden", "night"], &value()?)?,
+            "--lighting" => opts.lighting = choice(&LIGHTINGS, &value()?)?,
             "--no-particles" => opts.particles = false,
             "--smoke" => opts.smoke = true,
             "--help" | "-h" => {
@@ -248,5 +248,27 @@ mod tests {
             .map(|(a, b)| a.p.distance(b.p))
             .fold(0_f32, f32::max);
         assert!(drift < 0.001, "max endpoint displacement {drift}");
+    }
+    #[test]
+    fn live_apply_command_updates_shared_state() {
+        let mut l = player();
+        assert!(l.apply_command("face", 4));
+        assert_eq!(l.scene.motion.face, 4);
+        assert!(l.apply_command("wind", 2));
+        assert_eq!(l.scene.motion.breeze, 2);
+        assert!(l.apply_command("light", 1));
+        assert_eq!(l.scene.lighting, 1);
+        assert!(l.apply_command("cam", 2));
+        assert_eq!(l.preset_index, 2);
+        assert!(l.apply_command("pause", 0));
+        assert!(l.paused);
+        assert!(l.apply_command("blink", 0));
+        assert!(!l.paused);
+        assert!(l.apply_command("motes", 0));
+        assert!(!l.particles);
+        assert!(l.apply_command("vowel", 0));
+        assert_eq!(l.scene.motion.eyes.vowel, 1);
+        assert!(!l.apply_command("unknown", 0));
+        assert!(!l.apply_command("face", 99));
     }
 }

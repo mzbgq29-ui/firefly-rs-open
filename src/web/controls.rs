@@ -1,5 +1,9 @@
 use super::{node, Player, Result};
-use crate::core::{interaction::Pointers, motion::EXPRESSIONS};
+use crate::core::{
+    interaction::Pointers,
+    live_app::parse_command,
+    motion::{EXPRESSIONS, LIGHTING_LABELS, WIND_LABELS},
+};
 use glam::vec2;
 use std::{cell::RefCell, rc::Rc};
 use wasm_bindgen::{prelude::*, JsCast};
@@ -7,10 +11,8 @@ use web_sys::{
     Document, Element, Event, EventTarget, HtmlElement, KeyboardEvent, PointerEvent, WheelEvent,
 };
 
-const LIGHTS: [&str; 3] = ["星穹展示厅", "匹诺康尼黄金时刻", "秘密基地萤火夜"];
 const CAM: [&str; 4] = ["全身", "半身", "面部", "背面"];
 const QUALITY: [&str; 5] = ["自动", "Ultra", "High", "Medium", "Low"];
-const WIND: [&str; 3] = ["静谧", "柔风", "夜风"];
 fn group(id: &str, title: &str, labels: &[&str]) -> String {
     let mut out = format!(r#"<section><h3>{title}</h3><div class="grid {id}">"#);
     for (i, label) in labels.iter().enumerate() {
@@ -24,7 +26,6 @@ fn group(id: &str, title: &str, labels: &[&str]) -> String {
 pub(super) struct Controls {
     pub tier: usize,
     tab: usize,
-    preset: usize,
 
     folded: bool,
     hidden: bool,
@@ -38,15 +39,14 @@ impl Controls {
         let hud = node(document, "interface")?;
         let markup = include_str!("panel.html")
             .replace("@CAM", &group("cam", "取景", &CAM))
-            .replace("@LIGHT", &group("light", "灯光", &LIGHTS))
+            .replace("@LIGHT", &group("light", "灯光", &LIGHTING_LABELS))
             .replace("@FACE", &group("face", "神情", &EXPRESSIONS))
-            .replace("@WIND", &group("wind", "微风", &WIND))
+            .replace("@WIND", &group("wind", "微风", &WIND_LABELS))
             .replace("@QUALITY", &group("quality", "画质", &QUALITY));
         hud.set_inner_html(&markup);
         Ok(Self {
             tier: 0,
             tab: 0,
-            preset: 0,
 
             folded,
             hidden: false,
@@ -68,7 +68,7 @@ impl Player {
 
         for (key, i) in [
             ("tab", c.tab),
-            ("cam", c.preset),
+            ("cam", self.live.preset_index),
             ("light", self.live.scene.lighting),
             ("face", a.face),
             ("quality", c.tier),
@@ -108,7 +108,7 @@ impl Player {
         node(d, "interface")?.set_attribute("data-hidden", if c.hidden { "yes" } else { "no" })?;
         node(d, "status")?.set_text_content(Some(&format!(
             "{}  /  {}",
-            LIGHTS[self.live.scene.lighting], EXPRESSIONS[a.face]
+            LIGHTING_LABELS[self.live.scene.lighting], EXPRESSIONS[a.face]
         )));
         node(d, "gpu")?.set_text_content(Some(&self.renderer.profile()));
         self.canvas
@@ -118,57 +118,30 @@ impl Player {
         Ok(())
     }
     fn command(&mut self, cmd: &str) -> Result<()> {
-        let (key, n) = cmd.split_at(cmd.find(|c: char| c.is_ascii_digit()).unwrap_or(cmd.len()));
-        let i = n.parse::<usize>().unwrap_or(0);
-        let l = &mut self.live;
-        let a = &mut l.scene.motion;
-        let c = &mut self.controls;
-
-        match key {
-            "tab" if i < 3 => c.tab = i,
-            "face" if i < EXPRESSIONS.len() => {
-                a.face = i;
-                l.paused = false;
-            }
-            "wind" if i < 3 => {
-                a.breeze = i;
-                l.paused = false
-            }
-            "light" if i < 3 => l.scene.lighting = i,
-            "cam" | "reset" if i < 4 => {
-                c.preset = i;
-                l.preset(i)
-            }
-            "quality" if i < 5 => {
-                unsafe { self.renderer.resize(self.size, i).map_err(super::message)? }
-                c.tier = i;
-            }
-            "auto" => a.eyes.auto = !a.eyes.auto,
-            "look" => a.eyes.look = !a.eyes.look,
-            "motes" => l.particles = !l.particles,
-            "vowel" => {
-                a.eyes.vowel = (a.eyes.vowel + 1) % 6;
-                l.paused = false
-            }
-            "blink" => {
-                a.eyes.manual = a.t;
-                l.paused = false
-            }
-            "pause" => l.paused = !l.paused,
-            "fold" => c.folded = !c.folded,
-            "hide" => c.hidden = !c.hidden,
-            "photo" => c.photo = true,
-            "screen" => {
-                if self.document.fullscreen_element().is_some() {
-                    self.document.exit_fullscreen()
-                } else {
-                    self.document
-                        .document_element()
-                        .unwrap()
-                        .request_fullscreen()?
+        let (key, i) = parse_command(cmd);
+        if !self.live.apply_command(key, i) {
+            let c = &mut self.controls;
+            match key {
+                "tab" if i < 3 => c.tab = i,
+                "quality" if i < 5 => {
+                    unsafe { self.renderer.resize(self.size, i).map_err(super::message)? }
+                    c.tier = i;
                 }
+                "fold" => c.folded = !c.folded,
+                "hide" => c.hidden = !c.hidden,
+                "photo" => c.photo = true,
+                "screen" => {
+                    if self.document.fullscreen_element().is_some() {
+                        self.document.exit_fullscreen()
+                    } else {
+                        self.document
+                            .document_element()
+                            .unwrap()
+                            .request_fullscreen()?
+                    }
+                }
+                _ => return Ok(()),
             }
-            _ => return Ok(()),
         }
         self.sync()
     }

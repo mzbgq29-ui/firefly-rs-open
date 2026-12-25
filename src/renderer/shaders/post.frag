@@ -11,13 +11,18 @@ vec3 film(vec3 x){
  return min(x,vec3(.78))+.22*(1.-exp(-u*(1.+1.75*u)/.22));
 }
 void main(){
- vec2 texel=1./vec2(textureSize(scene,0));
- vec3 c=vec3(0.);float w=0.;
- for(int j=-radius;j<=radius;j++)for(int i=-radius;i<=radius;i++){
-   vec2 d=vec2(i,j);float w0=exp(-2.37*dot(d,d));
-   c+=texture(scene,st+d*texel).rgb*w0;w+=w0;
+ vec3 c;
+ if(radius==0){
+   c=texture(scene,st).rgb;
+ }else{
+   vec2 texel=1./vec2(textureSize(scene,0));
+   c=vec3(0.);float w=0.;
+   for(int j=-radius;j<=radius;j++)for(int i=-radius;i<=radius;i++){
+     vec2 d=vec2(i,j);float w0=exp(-2.37*dot(d,d));
+     c+=texture(scene,st+d*texel).rgb*w0;w+=w0;
+   }
+   c/=w;
  }
- c/=w;
  if(hdr!=0){
    c+=.054*texture(glowA,st).rgb+.044*texture(glowB,st).rgb+
       .031*texture(glowC,st).rgb+.019*texture(glowD,st).rgb+.012*texture(glowE,st).rgb;

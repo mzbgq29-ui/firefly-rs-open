@@ -7,6 +7,7 @@ use super::{
     interaction::Hit,
     pmx::Model,
     pupil::Eyes,
+    rig,
     spring::{Springs, Wind},
 };
 use anyhow::{ensure, Result};
@@ -15,6 +16,9 @@ use glam::*;
 pub const EXPRESSIONS: [&str; 6] = ["温柔", "笑眼", "害羞", "坚定", "惊讶", "放松"];
 pub const FACES: [&str; 6] = ["gentle", "smile", "shy", "firm", "surprised", "relaxed"];
 pub const WINDS: [&str; 3] = ["still", "soft", "night"];
+pub const WIND_LABELS: [&str; 3] = ["静谧", "柔风", "夜风"];
+pub const LIGHTINGS: [&str; 3] = ["studio", "golden", "night"];
+pub const LIGHTING_LABELS: [&str; 3] = ["星穹展示厅", "匹诺康尼黄金时刻", "秘密基地萤火夜"];
 
 pub struct Motion {
     pub pose: Pose,
@@ -29,6 +33,8 @@ pub struct Motion {
     reaction: Option<(Hit, f32, f32)>,
     blend: [f32; 6],
     wrists: [Wrist; 2],
+    sleeve_hang: [Quat; 2],
+    foot_rot: [Quat; 2],
     springs: Springs,
 }
 impl Motion {
@@ -37,13 +43,18 @@ impl Motion {
             m.bones.len() == 750
                 && m.morphs.len() == 66
                 && m.materials.len() == 34
-                && m.bones[15].name == "頭"
-                && m.bones[31].name == "右手首",
+                && m.bones[rig::HEAD].name == "頭"
+                && m.bones[rig::R_WRIST].name == "右手首",
             "expected 流萤3.0.pmx"
         );
         ensure!(face < EXPRESSIONS.len(), "unknown expression");
         let mut blend = [0.; 6];
         blend[face] = 1.;
+        let hang = vec3(-0.18, 0.13, -1.).normalize();
+        let sleeve_hang = rig::SLEEVE_CHAINS.map(|chain| {
+            let tail = m.bones[chain + 7].p - m.bones[chain].p;
+            Quat::from_rotation_arc(tail.normalize(), hang)
+        });
         Ok(Self {
             pose: Pose::new(m)?,
             t: 0.,
@@ -56,7 +67,9 @@ impl Motion {
             gaze: Vec2::ZERO,
             reaction: None,
             blend,
-            wrists: Default::default(),
+            wrists: [Wrist::new(m, rig::R_WRIST), Wrist::new(m, rig::L_WRIST)],
+            sleeve_hang,
+            foot_rot: [Quat::from_rotation_z(-0.28), Quat::from_rotation_z(-0.21)],
             springs: Springs::new(m),
         })
     }
@@ -109,24 +122,24 @@ impl Motion {
         p.reset(m);
         // Weight rests slightly off centre; chest and pelvis counter-rotate.
         let shift = -0.136 + 0.065 * sway;
-        p.local[2].t = vec3(shift, 0., -0.062 - 0.011 * breath);
-        p.local[13].q = Quat::from_euler(EulerRot::ZXY, -0.112, 0., -0.026 * shift);
-        p.local[11].q =
+        p.local[rig::CENTER].t = vec3(shift, 0., -0.062 - 0.011 * breath);
+        p.local[rig::PELVIS].q = Quat::from_euler(EulerRot::ZXY, -0.112, 0., -0.026 * shift);
+        p.local[rig::UPPER_BODY].q =
             Quat::from_rotation_z(-0.126 - 0.014 * sway) * Quat::from_rotation_y(-0.054 * shift);
-        p.local[12].q = Quat::from_rotation_x(0.017 * breath);
-        p.local[14].q = Quat::from_euler(
+        p.local[rig::CHEST].q = Quat::from_rotation_x(0.017 * breath);
+        p.local[rig::NECK].q = Quat::from_euler(
             EulerRot::ZXY,
             0.062,
             0.014 * shoulder + 0.034 * self.blend[2],
             0.,
         );
-        p.local[15].q = Quat::from_euler(
+        p.local[rig::HEAD].q = Quat::from_euler(
             EulerRot::ZXY,
             0.064 + 0.018 * clock(0.96, 1.).cos() + attention + 0.128 * self.gaze.x,
             0.092 * self.gaze.y + 0.013 * shoulder,
             -0.042 + 0.018 * sway,
         );
-        for (i, side) in [(17, -1.), (35, 1.)] {
+        for (i, side) in [(rig::R_SHOULDER, -1.), (rig::L_SHOULDER, 1.)] {
             p.local[i].q = Quat::from_euler(
                 EulerRot::ZYX,
                 -side * 0.018,
@@ -134,17 +147,19 @@ impl Motion {
                 0.022 * sway,
             );
         }
-        p.local[6].t = vec3(-0.39, -0.1, 0.);
-        p.local[9].t = vec3(0.34, -0.63, 0.);
-        p.local[6].q = Quat::from_rotation_z(-0.28);
-        p.local[9].q = Quat::from_rotation_z(-0.21);
+        p.local[rig::R_FOOT_IK].t = vec3(-0.39, -0.1, 0.);
+        p.local[rig::L_FOOT_IK].t = vec3(0.34, -0.63, 0.);
+        p.local[rig::R_FOOT_IK].q = self.foot_rot[0];
+        p.local[rig::L_FOOT_IK].q = self.foot_rot[1];
         p.fk(m);
         ik::feet(m, p);
-        let chest = p.skin[12];
-        for (idx, (side, arm, elbow, wrist, finger)) in
-            [(-1., 19, 24, 31, 86), (1., 37, 42, 49, 117)]
-                .into_iter()
-                .enumerate()
+        let chest = p.skin[rig::CHEST];
+        for (idx, (side, arm, elbow, wrist, finger)) in [
+            (-1., rig::R_ARM, rig::R_ELBOW, rig::R_WRIST, rig::R_FINGERS),
+            (1., rig::L_ARM, rig::L_ELBOW, rig::L_WRIST, rig::L_FINGERS),
+        ]
+        .into_iter()
+        .enumerate()
         {
             let wrist_goal = chest.point(vec3(
                 side * (3.29 + 0.047 * sway) - 0.125,
@@ -158,13 +173,11 @@ impl Motion {
                 wrist_goal,
                 chest.q * vec3(0.84 * side, 0.74, -0.53),
             );
-            let q = self.wrists[idx].relax(m, p, wrist, lower, chest.q, side);
+            let q = self.wrists[idx].relax(p, wrist, lower, chest.q, side);
             if idx == 0 {
-                for chain in [554, 562] {
-                    let tail = m.bones[chain + 7].p - m.bones[chain].p;
-                    let hang = vec3(-0.18, 0.13, -1.).normalize();
-                    p.local[chain].q =
-                        q.conjugate() * Quat::from_rotation_arc(tail.normalize(), hang);
+                let q_inv = q.conjugate();
+                for (&chain, &hang_q) in rig::SLEEVE_CHAINS.iter().zip(&self.sleeve_hang) {
+                    p.local[chain].q = q_inv * hang_q;
                 }
             }
             super::hand::fingers(&mut p.local, finger, side, 0.281 + 0.012 * shoulder);

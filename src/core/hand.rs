@@ -1,6 +1,6 @@
 //! Z-up hand frame. X follows the forearm, Y points towards the little
 //! finger and Z is the palm normal on the right hand (opposite on the left).
-use super::{body::Pose, pmx::Model};
+use super::{body::Pose, pmx::Model, rig};
 use glam::*;
 
 pub const FLEX: f32 = 55. * std::f32::consts::PI / 180.;
@@ -14,29 +14,34 @@ fn frame(x: Vec3, y: Vec3) -> Quat {
     Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z)).normalize()
 }
 pub fn bind(m: &Model, w: usize) -> Quat {
-    let base = if w == 31 { 86 } else { 117 };
+    let base = if w == rig::R_WRIST {
+        rig::R_FINGERS
+    } else {
+        rig::L_FINGERS
+    };
     frame(
         m.bones[w].p - m.bones[w - 7].p,
         m.bones[base + 12].p - m.bones[base + 6].p,
     )
 }
 
-#[derive(Default)]
 pub struct Wrist {
     angles: Vec3,
     valid: bool,
+    basis: Quat,
+    upper_axis: Vec3,
 }
 impl Wrist {
-    pub fn relax(
-        &mut self,
-        m: &Model,
-        p: &mut Pose,
-        w: usize,
-        lower: Quat,
-        chest: Quat,
-        side: f32,
-    ) -> Quat {
-        let basis = bind(m, w);
+    pub fn new(m: &Model, w: usize) -> Self {
+        Self {
+            angles: Vec3::ZERO,
+            valid: false,
+            basis: bind(m, w),
+            upper_axis: (m.bones[w - 7].p - m.bones[w - 12].p).normalize(),
+        }
+    }
+    pub fn relax(&mut self, p: &mut Pose, w: usize, lower: Quat, chest: Quat, side: f32) -> Quat {
+        let basis = self.basis;
         let rest = lower * basis;
         let forward = chest * vec3(side * 0.245, -0.115, -1.).normalize();
         let lateral = -side * (chest * vec3(-side, -0.2, -0.08)).cross(forward);
@@ -71,17 +76,18 @@ impl Wrist {
         }
         // The PMX helper bones receive 25/50/75% via their native append ratios.
         // Distribute the net axial roll across the upper and lower twist chains.
-        let upper_axis = (m.bones[w - 7].p - m.bones[w - 12].p).normalize();
-        let upper = Quat::from_axis_angle(upper_axis, (self.angles.x * 0.245).clamp(-0.62, 0.62));
+        let upper =
+            Quat::from_axis_angle(self.upper_axis, (self.angles.x * 0.245).clamp(-0.62, 0.62));
         p.local[w - 11].q = upper;
         p.local[w - 7].q = upper.conjugate() * p.local[w - 7].q;
         // Resolve the split explicitly. The inherited PMX helper bones use
         // shortest-path slerp; beyond pi compensate their wrapped fraction.
-        let twist = Quat::from_axis_angle(basis * Vec3::X, self.angles.x);
+        let twist_axis = basis * Vec3::X;
+        let twist = Quat::from_axis_angle(twist_axis, self.angles.x);
         let wrapped = self.angles.x.sin().atan2(self.angles.x.cos());
         for j in 1..=3 {
             p.local[w - 6 + j].q =
-                Quat::from_axis_angle(basis * Vec3::X, (self.angles.x - wrapped) * j as f32 * 0.25);
+                Quat::from_axis_angle(twist_axis, (self.angles.x - wrapped) * j as f32 * 0.25);
         }
         p.local[w - 6].q = twist;
         let bend = Quat::from_rotation_y(self.angles.y) * Quat::from_rotation_z(self.angles.z);

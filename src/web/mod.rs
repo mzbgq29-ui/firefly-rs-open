@@ -2,7 +2,7 @@
 mod controls;
 use crate::{
     core::{
-        live_app::{Live, Scene},
+        live_app::{clamped_render_size, Live, Scene},
         pmx::Model,
     },
     renderer::draw_gl::Renderer,
@@ -53,27 +53,29 @@ struct Player {
     pending: Option<web_sys::WebGlSync>,
 }
 fn resolution(window: &Window, canvas: &HtmlCanvasElement) -> (i32, i32) {
-    let w = canvas.client_width().max(1) as f64;
-    let h = canvas.client_height().max(1) as f64;
-    let d = window
-        .device_pixel_ratio()
-        .min(2.)
-        .min((2_100_000. / (w * h)).sqrt())
-        .min(3072. / w.max(h));
-    (
-        (w * d).round().max(1.) as i32,
-        (h * d).round().max(1.) as i32,
+    clamped_render_size(
+        canvas.client_width() as f64,
+        canvas.client_height() as f64,
+        window.device_pixel_ratio().min(2.),
+        2_100_000.,
+        3072.,
     )
 }
 impl Player {
     fn frame(&mut self, now: f64) -> Result<()> {
         // Backpressure: do not submit more skinning, shadows and MSAA while the
         // previous WebGL frame is still queued. Poll without blocking browser input.
-        if let Some(sync) = self.pending.as_ref() {
-            match self.web.client_wait_sync_with_u32(sync, 0, 0) {
-                glow::TIMEOUT_EXPIRED => return Ok(()),
-                glow::WAIT_FAILED => return Err(message("WebGL fence failed")),
-                _ => self.web.delete_sync(Some(sync)),
+        if let Some(sync) = self.pending.take() {
+            match self.web.client_wait_sync_with_u32(&sync, 0, 0) {
+                glow::TIMEOUT_EXPIRED => {
+                    self.pending = Some(sync);
+                    return Ok(());
+                }
+                glow::WAIT_FAILED => {
+                    self.web.delete_sync(Some(&sync));
+                    return Err(message("WebGL fence failed"));
+                }
+                _ => self.web.delete_sync(Some(&sync)),
             }
         }
         let dt = self

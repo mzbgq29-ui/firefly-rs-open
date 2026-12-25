@@ -173,19 +173,20 @@ bash android/build-apk.sh firefly-Android-arm64.apk
 ├── src/
 │   ├── core/               # 平台无关纯 Rust 核心（零 OS / GPU 依赖）
 │   │   ├── pmx.rs          # PMX 2.0/2.1 模型、骨骼、材质与形态键解析
-│   │   ├── body.rs         # 骨骼层级变换、形态键变形与蒙皮
+│   │   ├── rig.rs          # 流萤 3.0 骨骼与表情形态键索引常量
+│   │   ├── body.rs         # 扁平化 FK、稀疏形态键重置与预计算蒙皮变换
 │   │   ├── ik.rs / hand.rs # 双足 2-Bone IK 与手腕/手指自然约束
-│   │   ├── spring.rs       # 头发、蝴蝶结、肩带、裙摆弹簧物理
-│   │   ├── skirt.rs        # 裙摆与外套双层防穿模接触校正
+│   │   ├── spring.rs       # 预计算头发、蝴蝶结、肩带、裙摆弹簧物理
+│   │   ├── skirt.rs        # 栈分配裙摆与外套双层防穿模接触校正
 │   │   ├── pupil.rs        # 原生表情混合、眨眼与视线微动
 │   │   ├── motion.rs       # 60 Hz 呼吸待机与触控互动反馈
-│   │   ├── geom.rs         # 单遍 CPU 顶点/描边法线/发丝切线打包
+│   │   ├── geom.rs         # 48 字节紧凑顶点与 SIMD 蒙皮打包
 │   │   ├── interaction.rs  # 跨端统一指针手势与点击命中测试
-│   │   └── live_app.rs     # 轨道相机与 pose_dirty 缓存
+│   │   └── live_app.rs     # 轨道相机、统一指令解析与 pose_dirty 缓存
 │   ├── renderer/           # 跨平台 OpenGL 3.3 / GLES 3.0 / WebGL 2 渲染器
 │   │   ├── gpu_profile.rs  # GPU 能力探测、四档画质与多级 FBO 管理
 │   │   ├── draw_gl.rs      # 多 Pass NPR 渲染、模板透发与 HDR Bloom
-│   │   └── shaders/        # 通用 GLSL 330 core / 300 es 着色器
+│   │   └── shaders/        # 通用 GLSL 330 core / 300 es 着色器（含极简 depth.vert）
 │   ├── native/             # 桌面原生宿主（winit + glutin + glow）
 │   ├── web/                # WebAssembly 宿主（wasm-bindgen + web-sys）
 │   └── android/            # Android 原生 OpenGL ES 3.0 JNI 宿主

@@ -1,90 +1,131 @@
 use super::{
-    body::{deform, Pose, Transform},
+    body::{build_skin_xforms, deform, BoneXform, Pose, Transform},
     pmx::Model,
     skirt::Contacts,
 };
 use glam::*;
 use std::collections::HashMap;
 
+const KIND_MASK: u8 = 0x07;
+const FLAG_SKIRT: u8 = 1 << 4;
+const FLAG_STREAMER: u8 = 1 << 5;
+
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 #[repr(C)]
 pub struct Packed {
-    pub p: Vec3,
-    n: Vec3,
+    pub p: Vec3,       // offset 0,  12 B
+    uv: Vec2,          // offset 12, 8 B
+    edge: f32,         // offset 20, 4 B
+    n: [i16; 4],       // offset 24, 8 B (GL_SHORT normalized, 3 used)
+    sdir: [i16; 4],    // offset 32, 8 B
+    tangent: [i16; 4], // offset 40, 8 B
+}
+
+#[inline]
+fn pack_snorm3(v: Vec3) -> [i16; 4] {
+    let s = v.clamp(Vec3::NEG_ONE, Vec3::ONE) * 32767.0;
+    [
+        s.x.round() as i16,
+        s.y.round() as i16,
+        s.z.round() as i16,
+        0,
+    ]
+}
+
+struct SkinVertex {
+    p: Vec3A,
+    normal: Vec3A,
+    sdir: Vec3A,
+    tangent: Vec3A,
     uv: Vec2,
-    sdir: Vec3,
-    tangent: Vec3,
     edge: f32,
+    b: [u16; 4],
+    w: [f32; 4],
+    flags: u8,
 }
-struct Rest {
-    normal: Vec3,
-    tangent: Vec3,
-    sdir: Vec3,
-    skirt: bool,
-    streamer: bool,
-}
+
 pub struct Mesh {
-    rest: Vec<Rest>,
+    verts: Vec<SkinVertex>,
 }
+
 impl Mesh {
     pub fn prepare(m: &Model) -> Self {
+        assert!(
+            m.bones.len() <= u16::MAX as usize,
+            "bone count exceeds u16 index capacity"
+        );
         let key = |p: Vec3| (p * 10000.).round().as_ivec3();
-        let mut welded = HashMap::<IVec3, Vec3>::new();
+        let mut welded = HashMap::<IVec3, Vec3>::with_capacity(m.vertices.len());
         let mut tangent = vec![Vec3::ZERO; m.vertices.len()];
-        let mut face = vec![false; tangent.len()];
-        let mut skirt = face.clone();
-        let mut streamer = face.clone();
+        let mut flags = vec![0u8; m.vertices.len()];
+        let mut face = vec![false; m.vertices.len()];
         for mat in &m.materials {
+            let mat_flag = if mat.name.starts_with("裙") {
+                FLAG_SKIRT
+            } else if mat.name == "肩带" {
+                FLAG_STREAMER
+            } else {
+                0
+            };
+            let is_face = mat.name == "脸";
+            let weld_edge = mat.flags & 16 != 0;
             for tri in m.indices[mat.range.clone()].chunks_exact(3) {
-                let at = |j: usize| &m.vertices[tri[j] as usize];
-                let a = at(0);
-                let b = at(1);
-                let c = at(2);
+                let a = &m.vertices[tri[0] as usize];
+                let b = &m.vertices[tri[1] as usize];
+                let c = &m.vertices[tri[2] as usize];
                 let ab = b.p - a.p;
                 let ac = c.p - a.p;
                 let s = b.uv - a.uv;
                 let t = c.uv - a.uv;
-                let bitan = (ac * s.x - ab * t.x) * s.perp_dot(t).signum();
-                let n = ac.cross(ab).normalize_or_zero();
+                let bitan = ((ac * s.x - ab * t.x) * s.perp_dot(t).signum()).normalize_or_zero();
+                let n = if weld_edge {
+                    ac.cross(ab).normalize_or_zero()
+                } else {
+                    Vec3::ZERO
+                };
                 for &id in tri {
                     let i = id as usize;
-                    let v = &m.vertices[i];
-                    if mat.flags & 16 != 0 {
-                        *welded.entry(key(v.p)).or_default() += n
+                    if weld_edge {
+                        *welded.entry(key(m.vertices[i].p)).or_default() += n;
                     }
-                    tangent[i] += bitan.normalize_or_zero();
-                    face[i] |= mat.name == "脸";
-                    skirt[i] |= mat.name.starts_with("裙");
-                    streamer[i] |= mat.name == "肩带";
+                    tangent[i] += bitan;
+                    face[i] |= is_face;
+                    flags[i] |= mat_flag;
                 }
             }
         }
-        let rest = m
+        let verts = m
             .vertices
             .iter()
             .enumerate()
             .map(|(i, v)| {
-                let mut normal = v.n;
-                if face[i] {
+                let normal = if face[i] {
                     let round =
                         ((v.p - vec3(0., 0.15, 18.72)) * vec3(0.84, 1., 0.61)).normalize_or_zero();
-                    normal = v.n.lerp(round, 0.94).normalize_or_zero();
-                }
+                    v.n.lerp(round, 0.94).normalize_or_zero()
+                } else {
+                    v.n.normalize_or_zero()
+                };
                 let sdir = welded
                     .get(&key(v.p))
                     .and_then(|n| n.try_normalize())
-                    .unwrap_or(v.n);
-                Rest {
-                    normal,
-                    tangent: tangent[i].try_normalize().unwrap_or(Vec3::Z),
-                    sdir,
-                    skirt: skirt[i],
-                    streamer: streamer[i],
+                    .unwrap_or_else(|| v.n.normalize_or_zero());
+                SkinVertex {
+                    p: Vec3A::from(v.p),
+                    normal: Vec3A::from(normal),
+                    sdir: Vec3A::from(sdir),
+                    tangent: Vec3A::from(tangent[i].try_normalize().unwrap_or(Vec3::Z)),
+                    uv: v.uv,
+                    edge: v.edge,
+                    b: v.b.map(|idx| idx as u16),
+                    w: v.w,
+                    flags: (v.kind & KIND_MASK) | flags[i],
                 }
             })
             .collect();
-        Self { rest }
+        Self { verts }
     }
+
     pub fn pack(
         &self,
         m: &Model,
@@ -93,30 +134,198 @@ impl Mesh {
         contacts: Option<&Contacts>,
         out: &mut Vec<Packed>,
     ) {
-        let rotation = Mat3::from_quat(world.q);
-        for (i, (v, r)) in m.vertices.iter().zip(&self.rest).enumerate() {
-            let (p, basis) = deform(v, v.p + pose.delta[i], &pose.skin);
-            let b = rotation * basis;
-            let n = b * r.normal;
-            let mut p = world.point(p);
-            if r.skirt {
-                if let Some(c) = contacts {
-                    p = c.push(p, n)
+        let mut xforms = Vec::with_capacity(pose.skin.len());
+        self.pack_with_scratch(m, pose, world, contacts, &mut xforms, out);
+    }
+
+    pub fn pack_with_scratch(
+        &self,
+        m: &Model,
+        pose: &Pose,
+        world: Transform,
+        contacts: Option<&Contacts>,
+        xforms: &mut Vec<BoneXform>,
+        out: &mut Vec<Packed>,
+    ) {
+        build_skin_xforms(&pose.skin, world, xforms);
+        let world_rot = Mat3A::from_quat(world.q);
+        let has_delta = pose.has_delta_morphs();
+        let has_uv = pose.has_uv_morphs();
+        out.reserve(self.verts.len());
+        for (i, sv) in self.verts.iter().enumerate() {
+            let p0 = if has_delta {
+                sv.p + Vec3A::from(pose.delta[i])
+            } else {
+                sv.p
+            };
+            let (p_ws, n_ws, sdir_ws, tangent_ws) = match sv.flags & KIND_MASK {
+                0 => {
+                    let xf = &xforms[sv.b[0] as usize];
+                    (
+                        xf.rot * p0 + xf.t,
+                        xf.rot * sv.normal,
+                        xf.rot * sv.sdir,
+                        xf.rot * sv.tangent,
+                    )
                 }
-            }
-            if r.streamer {
-                if let Some(c) = contacts {
-                    p = c.drape(p, n, v.p.x);
+                1 => {
+                    let x0 = &xforms[sv.b[0] as usize];
+                    let x1 = &xforms[sv.b[1] as usize];
+                    let w0 = sv.w[0];
+                    let w1 = sv.w[1];
+                    let rot = x0.rot * w0 + x1.rot * w1;
+                    let t = x0.t * w0 + x1.t * w1;
+                    (
+                        rot * p0 + t,
+                        rot * sv.normal,
+                        rot * sv.sdir,
+                        rot * sv.tangent,
+                    )
+                }
+                2 => {
+                    let mut rot = Mat3A::ZERO;
+                    let mut t = Vec3A::ZERO;
+                    for k in 0..4 {
+                        let w = sv.w[k];
+                        if w != 0. {
+                            let xf = &xforms[sv.b[k] as usize];
+                            rot += xf.rot * w;
+                            t += xf.t * w;
+                        }
+                    }
+                    (
+                        rot * p0 + t,
+                        rot * sv.normal,
+                        rot * sv.sdir,
+                        rot * sv.tangent,
+                    )
+                }
+                _ => {
+                    let (p_raw, basis) = deform(&m.vertices[i], Vec3::from(p0), &pose.skin);
+                    let b = world_rot * Mat3A::from(basis);
+                    (
+                        Vec3A::from(world.point(p_raw)),
+                        b * sv.normal,
+                        b * sv.sdir,
+                        b * sv.tangent,
+                    )
+                }
+            };
+            let mut p = Vec3::from(p_ws);
+            let n = Vec3::from(n_ws);
+            if let Some(c) = contacts {
+                if sv.flags & FLAG_SKIRT != 0 {
+                    p = c.push(p, n);
+                }
+                if sv.flags & FLAG_STREAMER != 0 {
+                    p = c.drape(p, n, sv.p.x);
                 }
             }
             out.push(Packed {
                 p,
-                n,
-                uv: v.uv + pose.uv[i],
-                sdir: b * r.sdir,
-                tangent: b * r.tangent,
-                edge: v.edge,
-            })
+                uv: if has_uv { sv.uv + pose.uv[i] } else { sv.uv },
+                edge: sv.edge,
+                n: pack_snorm3(n),
+                sdir: pack_snorm3(Vec3::from(sdir_ws)),
+                tangent: pack_snorm3(Vec3::from(tangent_ws)),
+            });
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::core::pmx::{Bone, Material, Vertex};
+
+    #[test]
+    fn packed_layout_and_skinning_match_deform() {
+        assert_eq!(std::mem::size_of::<Packed>(), 48);
+        assert_eq!(std::mem::align_of::<Packed>(), 4);
+        assert_eq!(pack_snorm3(vec3(2., -2., 0.5)), [32767, -32767, 16384, 0]);
+
+        let make_vert = |kind: u8| Vertex {
+            p: vec3(0.4, -0.3, 1.2),
+            n: vec3(0.2, -0.6, 0.7745967).normalize(),
+            uv: vec2(0.25, 0.75),
+            extra: vec![],
+            kind,
+            b: [0, 1, 2, 3],
+            w: match kind {
+                0 => [1., 0., 0., 0.],
+                1 | 3 => [0.35, 0.65, 0., 0.],
+                _ => [0.4, 0.3, 0.2, 0.1],
+            },
+            s: (kind == 3).then_some([vec3(0., 0.2, 1.), vec3(0.1, 0., 0.), vec3(-0.1, 0., 0.)]),
+            edge: 1.,
+        };
+        let bone = |parent: usize, p: Vec3| Bone {
+            name: String::new(),
+            p,
+            parent,
+            layer: 0,
+            flags: 0,
+            append: None,
+            tail: Err(Vec3::ZERO),
+            axis: None,
+            basis: None,
+            external: None,
+            ik: None,
+        };
+        let model = Model {
+            header: Default::default(),
+            version: 2.0,
+            vertices: (0..5).map(make_vert).collect(),
+            indices: vec![0, 1, 2, 2, 3, 4],
+            materials: vec![Material {
+                name: "test".into(),
+                color: Vec4::ONE,
+                spec: Vec3::ZERO,
+                power: 0.,
+                ambient: Vec3::ZERO,
+                flags: 16,
+                edge: Vec4::ONE,
+                width: 1.,
+                tex: String::new(),
+                sphere: String::new(),
+                mode: 0,
+                toon: String::new(),
+                memo: String::new(),
+                range: 0..6,
+            }],
+            bones: vec![
+                bone(usize::MAX, Vec3::ZERO),
+                bone(0, Vec3::Y),
+                bone(1, Vec3::Z),
+                bone(2, Vec3::X),
+            ],
+            morphs: vec![],
+            frames: vec![],
+            rigid: vec![],
+            joints: vec![],
+            soft: vec![],
+        };
+        let mut pose = Pose::new(&model).unwrap();
+        pose.local[0].q = Quat::from_rotation_y(0.4);
+        pose.local[1].q = Quat::from_rotation_x(-0.3);
+        pose.local[2].q = Quat::from_rotation_z(0.5);
+        pose.local[3].t = vec3(0.2, -0.1, 0.3);
+        pose.fk(&model);
+        let world = Transform {
+            q: Quat::from_rotation_z(0.25),
+            t: vec3(-1., 2., 0.5),
+        };
+        let mesh = Mesh::prepare(&model);
+        let mut packed = Vec::new();
+        mesh.pack(&model, &pose, world, None, &mut packed);
+        let world_rot = Mat3::from_quat(world.q);
+        for (i, (v, pk)) in model.vertices.iter().zip(&packed).enumerate() {
+            let (p_ref, basis) = deform(v, v.p, &pose.skin);
+            let p_ref = world.point(p_ref);
+            let n_ref = world_rot * (basis * v.n.normalize_or_zero());
+            assert!(pk.p.distance(p_ref) < 1e-4, "kind {i} pos");
+            let n_pk = vec3(pk.n[0] as f32, pk.n[1] as f32, pk.n[2] as f32) / 32767.;
+            assert!(n_pk.distance(n_ref) < 2e-4, "kind {i} n: {n_pk} vs {n_ref}");
         }
     }
 }

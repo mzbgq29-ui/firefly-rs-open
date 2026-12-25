@@ -1,6 +1,12 @@
-use super::{body::Pose, pmx::Model};
+use super::{body::Pose, pmx::Model, rig};
 use glam::*;
-pub const MOUTH: [usize; 5] = [29, 31, 33, 30, 34];
+pub const MOUTH: [usize; 5] = [
+    rig::MOUTH_A,
+    rig::MOUTH_I,
+    rig::MOUTH_U,
+    rig::MOUTH_E,
+    rig::MOUTH_O,
+];
 pub struct Eyes {
     pub look: bool,
     pub micro: bool,
@@ -42,7 +48,7 @@ impl Eyes {
         weights: &[f32; 6],
         cycle: Option<f32>,
     ) {
-        let d = p.skin[15].q.conjugate() * (cam - p.joint(m, 15)).normalize_or_zero();
+        let d = p.skin[rig::HEAD].q.conjugate() * (cam - p.joint(m, rig::HEAD)).normalize_or_zero();
         let mut target = if self.look && d.y < -0.25 {
             vec2(d.x * 0.28, d.z * 0.26).clamp(Vec2::splat(-0.18), Vec2::splat(0.18))
         } else {
@@ -58,7 +64,8 @@ impl Eyes {
             (target + self.offset).clamp(Vec2::splat(-0.21), Vec2::splat(0.21)),
             0.18,
         );
-        p.local[56].q = Quat::from_rotation_z(self.aim.x) * Quat::from_rotation_x(-self.aim.y);
+        p.local[rig::EYES].q =
+            Quat::from_rotation_z(self.aim.x) * Quat::from_rotation_x(-self.aim.y);
         let pulse =
             |x: f32| ((1. - x.abs() / 0.105).clamp(0., 1.) * std::f32::consts::FRAC_PI_2).sin();
         let auto = if self.auto {
@@ -71,23 +78,23 @@ impl Eyes {
         // Closed lids and blinking share vertices; blend their weights rather
         // than summing two full deformations on the same eyelid.
         let open = 1. - blink;
-        p.morph(m, 6, blink);
+        p.morph(m, rig::BLINK, blink);
         p.morph(
             m,
-            7,
+            rig::SMILE_EYES,
             open * (smile + gentle * 0.104 + relaxed * 0.063 + shy * 0.13 + self.warmth * 0.34)
                 .min(1.),
         );
-        p.morph(m, 65, (shy * 0.82 + self.blush).min(1.));
+        p.morph(m, rig::BLUSH, (shy * 0.82 + self.blush).min(1.));
         if self.squeeze {
-            p.morph(m, 14, blink * open * 0.43)
+            p.morph(m, rig::SQUEEZE, blink * open * 0.43)
         }
         for (i, w) in [
-            (2, 0.35 * gentle + 0.62 * smile),
-            (0, 0.75 * firm),
-            (1, 0.42 * shy),
-            (4, 0.69 * surprised),
-            (25, 0.53 * surprised),
+            (rig::GENTLE_BROW, 0.35 * gentle + 0.62 * smile),
+            (rig::FIRM_BROW, 0.75 * firm),
+            (rig::SHY_BROW, 0.42 * shy),
+            (rig::SURPRISED_BROW, 0.69 * surprised),
+            (rig::SURPRISED_EYES, 0.53 * surprised),
         ] {
             p.morph(m, i, w * open)
         }
@@ -96,12 +103,12 @@ impl Eyes {
         } else {
             p.morph(
                 m,
-                52,
+                rig::MOUTH_SOFT,
                 0.34 * gentle + 0.16 * relaxed + 0.38 * shy + 0.28 * smile + self.warmth * 0.4,
             );
-            p.morph(m, 29, 0.10 * gentle);
-            p.morph(m, 38, 0.27 * smile);
-            p.morph(m, 34, 0.5 * surprised);
+            p.morph(m, rig::MOUTH_A, 0.10 * gentle);
+            p.morph(m, rig::MOUTH_SMILE, 0.27 * smile);
+            p.morph(m, rig::MOUTH_O, 0.5 * surprised);
         }
     }
 }
