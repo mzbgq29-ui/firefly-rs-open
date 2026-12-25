@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15]
+        os: [ubuntu-latest, windows-latest, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
@@ -30,11 +30,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
-      - name: Build Intel slice
+      - name: Build Apple Silicon slice
         if: runner.os == 'macOS'
         run: |
-          rustup target add x86_64-apple-darwin
-          cargo build --locked --release --target x86_64-apple-darwin
+          rustup target add aarch64-apple-darwin
+          cargo build --locked --release --target aarch64-apple-darwin
       - name: Package desktop build
         shell: bash
         run: |
@@ -45,7 +45,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp target/release/firefly.exe dist/
           elif [[ "$RUNNER_OS" == macOS ]]; then
-            lipo -create target/release/firefly target/x86_64-apple-darwin/release/firefly -output dist/firefly
+            lipo -create target/release/firefly target/aarch64-apple-darwin/release/firefly -output dist/firefly
             lipo dist/firefly -verify_arch x86_64 arm64
             codesign --force --sign - dist/firefly
             echo "PACKAGE=firefly-macOS-universal" >> "$GITHUB_ENV"
