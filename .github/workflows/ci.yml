@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest, macos-15-intel]
+        os: [ubuntu-latest, windows-latest, macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 35
     steps:
@@ -30,11 +30,11 @@ jobs:
       - run: cargo clippy --locked --all-targets -- -D warnings
       - run: cargo test --locked
       - run: cargo build --locked --release
-      - name: Build Apple Silicon slice
+      - name: Build Intel slice
         if: runner.os == 'macOS'
         run: |
-          rustup target add aarch64-apple-darwin
-          cargo build --locked --release --target aarch64-apple-darwin
+          rustup target add x86_64-apple-darwin
+          cargo build --locked --release --target x86_64-apple-darwin
       - name: Package desktop build
         shell: bash
         run: |
@@ -45,7 +45,7 @@ jobs:
           if [[ "$RUNNER_OS" == Windows ]]; then
             cp target/release/firefly.exe dist/
           elif [[ "$RUNNER_OS" == macOS ]]; then
-            lipo -create target/release/firefly target/aarch64-apple-darwin/release/firefly -output dist/firefly
+            lipo -create target/release/firefly target/x86_64-apple-darwin/release/firefly -output dist/firefly
             lipo dist/firefly -verify_arch x86_64 arm64
             codesign --force --sign - dist/firefly
             echo "PACKAGE=firefly-macOS-universal" >> "$GITHUB_ENV"
@@ -78,6 +78,8 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@v2
       - name: Build WebAssembly library
+        env:
+          RUSTFLAGS: -C target-feature=+simd128
         run: |
           cargo clippy --locked --target wasm32-unknown-unknown --lib -- -D warnings
           cargo build --locked --target wasm32-unknown-unknown --release --lib
@@ -89,6 +91,14 @@ jobs:
           tar xzf cli.tar.gz
           mkdir -p site/assets
           "$archive/wasm-bindgen" --target web --no-typescript --out-dir site target/wasm32-unknown-unknown/release/firefly.wasm
+          bin_arc=binaryen-version_134.a-x86_64-linux.tar.gz
+          curl -fsSL --retry 3 "https://github.com/WebAssembly/binaryen/releases/download/version_134.a/$bin_arc" -o "$bin_arc"
+          echo "1d36402f83ccef82f7d53ed5cc4a1f55b73b4e9e141e469397cdcdc33d46f6dd  $bin_arc" | sha256sum -c -
+          tar xzf "$bin_arc"
+          "$(tar tzf "$bin_arc" | head -n1 | cut -d/ -f1)/bin/wasm-opt" -O3 \
+            --enable-simd --enable-bulk-memory --enable-nontrapping-float-to-int \
+            --enable-sign-ext --enable-mutable-globals --enable-reference-types \
+            site/firefly_bg.wasm -o site/firefly_bg.wasm
           cp web/index.html web/stage.css web/START.txt README.md NOTICE LICENSE site/
           cp assets/* site/assets/
           (cd site && zip -qr ../firefly-Web.zip .)

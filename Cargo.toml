@@ -12,6 +12,7 @@ anyhow = "1"
 glam = {version = "0.29", features = ["bytemuck"]}
 bytemuck = {version = "1", features = ["derive"]}
 glow = "0.16"
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 image = {version = "=0.25.5", default-features = false, features = ["png"]}
 [target.'cfg(all(not(target_arch = "wasm32"), not(target_os = "android")))'.dependencies]
 winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
@@ -35,5 +36,6 @@ js-sys = "0.3"
 web-sys = {version = "0.3", features = [
     "Window", "Document", "Element", "Event", "EventTarget", "Node", "HtmlElement",
     "HtmlCanvasElement", "KeyboardEvent", "MouseEvent", "PointerEvent", "WheelEvent",
-    "WebGl2RenderingContext", "WebGlSync", "Response", "console"
+    "WebGl2RenderingContext", "WebGlSync", "Response", "Blob", "ImageBitmap",
+    "ImageBitmapOptions", "console"
 ]}

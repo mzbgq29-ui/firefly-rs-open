@@ -1,5 +1,4 @@
 use anyhow::{ensure, Result};
-use glam::*;
 use glow::{self as gl, Context, HasContext};
 
 type Loc = Option<gl::UniformLocation>;
@@ -34,6 +33,11 @@ unsafe fn compile_program(
         "link {}",
         g.get_program_info_log(handle)
     );
+    for &(block, binding) in &[("Frame", 0u32), ("SkinContacts", 1u32)] {
+        if let Some(idx) = g.get_uniform_block_index(handle, block) {
+            g.uniform_block_binding(handle, idx, binding);
+        }
+    }
     if !samplers.is_empty() {
         g.use_program(Some(handle));
         for &(name, slot) in samplers {
@@ -52,23 +56,19 @@ pub unsafe fn bind_tex(g: &Context, slot: u32, t: gl::Texture) {
 }
 
 #[inline]
-pub unsafe fn set_mat(g: &Context, loc: LocRef<'_>, v: Mat4) {
+pub unsafe fn unbind_tex(g: &Context, slot: u32) {
+    g.active_texture(gl::TEXTURE0 + slot);
+    g.bind_texture(gl::TEXTURE_2D, None);
+}
+
+#[inline]
+pub unsafe fn set_mat(g: &Context, loc: LocRef<'_>, v: glam::Mat4) {
     g.uniform_matrix_4_f32_slice(loc, false, &v.to_cols_array());
 }
 
 #[inline]
-pub unsafe fn set_v3(g: &Context, loc: LocRef<'_>, v: Vec3) {
-    g.uniform_3_f32(loc, v.x, v.y, v.z);
-}
-
-#[inline]
-pub unsafe fn set_v4(g: &Context, loc: LocRef<'_>, v: Vec4) {
+pub unsafe fn set_v4(g: &Context, loc: LocRef<'_>, v: glam::Vec4) {
     g.uniform_4_f32(loc, v.x, v.y, v.z, v.w);
-}
-
-#[inline]
-pub unsafe fn set_res(g: &Context, loc: LocRef<'_>, (w, h): (i32, i32)) {
-    g.uniform_2_f32(loc, w as f32, h as f32);
 }
 
 #[inline]
@@ -88,49 +88,35 @@ pub struct DepthProgram {
     pub vp: Loc,
 }
 
-pub struct NprProgram {
+pub struct OutlineProgram {
     pub handle: gl::Program,
-    pub light_vp: Loc,
-    pub light: Loc,
-    pub environment: Loc,
-    pub eye: Loc,
-    pub taps: Loc,
-    pub view: Loc,
-    pub vp: Loc,
-    pub resolution: Loc,
-    pub inv_head: Loc,
-    pub hair_vp: Loc,
-    pub focal: Loc,
-    pub horizon_y: Loc,
-    pub overlay: Loc,
     pub width: Loc,
     pub ink: Loc,
     pub tint: Loc,
     pub kind: Loc,
+}
+
+pub struct BrowProgram {
+    pub handle: gl::Program,
+    pub tint: Loc,
+}
+
+pub struct FaceProgram {
+    pub handle: gl::Program,
+    pub tint: Loc,
+    pub kind: Loc,
+}
+
+pub struct HairProgram {
+    pub handle: gl::Program,
+    pub tint: Loc,
+}
+
+pub struct ClothProgram {
+    pub handle: gl::Program,
+    pub tint: Loc,
+    pub kind: Loc,
     pub mode: Loc,
-}
-
-pub struct StageProgram {
-    pub handle: gl::Program,
-    pub light_vp: Loc,
-    pub light: Loc,
-    pub environment: Loc,
-    pub eye: Loc,
-    pub taps: Loc,
-    pub inverse_vp: Loc,
-    pub resolution: Loc,
-    pub side_axis: Loc,
-    pub phase: Loc,
-    pub horizon: Loc,
-}
-
-pub struct MotesProgram {
-    pub handle: gl::Program,
-    pub vp: Loc,
-    pub resolution: Loc,
-    pub environment: Loc,
-    pub time: Loc,
-    pub wind: Loc,
 }
 
 pub struct BloomProgram {
@@ -146,9 +132,13 @@ pub struct PostProgram {
 
 pub struct Programs {
     pub depth: DepthProgram,
-    pub npr: NprProgram,
-    pub stage: StageProgram,
-    pub motes: MotesProgram,
+    pub outline: OutlineProgram,
+    pub brow: BrowProgram,
+    pub face: FaceProgram,
+    pub hair: HairProgram,
+    pub cloth: ClothProgram,
+    pub stage: gl::Program,
+    pub motes: gl::Program,
     pub bloom: BloomProgram,
     pub post: PostProgram,
 }
@@ -156,34 +146,85 @@ pub struct Programs {
 impl Programs {
     pub unsafe fn new(g: &Context) -> Result<Self> {
         let loc = |p: gl::Program, name: &str| g.get_uniform_location(p, name);
+        let frame = include_str!("shaders/frame.glsl");
+        let skin = include_str!("shaders/skin.glsl");
         let mesh = include_str!("shaders/mesh.vert");
         let screen = include_str!("shaders/screen.vert");
         let shadow = include_str!("shaders/shadow.glsl");
+        let common = include_str!("shaders/npr_common.glsl");
 
-        let depth_h = compile_program(g, include_str!("shaders/depth.vert"), "void main(){}", &[])?;
-        let npr_h = compile_program(
+        let mesh_vs = format!("{frame}{skin}{mesh}");
+        let outline_vs = format!("#define OUTLINE\n{frame}{skin}{mesh}");
+
+        let depth_h = compile_program(
             g,
-            mesh,
-            &format!("{shadow}{}", include_str!("shaders/npr.frag")),
+            &format!("{skin}{}", include_str!("shaders/depth.vert")),
+            "void main(){}",
+            &[("boneTex", 7)],
+        )?;
+        let outline_h = compile_program(
+            g,
+            &outline_vs,
+            &format!("{frame}{common}{}", include_str!("shaders/outline.frag")),
+            &[("baseMap", 0), ("boneTex", 7)],
+        )?;
+        let brow_h = compile_program(
+            g,
+            &mesh_vs,
+            &format!("{frame}{common}{}", include_str!("shaders/brow.frag")),
+            &[("baseMap", 0), ("boneTex", 7)],
+        )?;
+        let face_h = compile_program(
+            g,
+            &mesh_vs,
+            &format!("{frame}{common}{}", include_str!("shaders/face.frag")),
+            &[
+                ("baseMap", 0),
+                ("hairMap", 4),
+                ("lockMap", 5),
+                ("boneTex", 7),
+            ],
+        )?;
+        let hair_h = compile_program(
+            g,
+            &mesh_vs,
+            &format!(
+                "{frame}{shadow}{common}{}",
+                include_str!("shaders/hair.frag")
+            ),
+            &[
+                ("baseMap", 0),
+                ("depthMap", 3),
+                ("lockMap", 5),
+                ("surfaceDepth", 6),
+                ("boneTex", 7),
+            ],
+        )?;
+        let cloth_h = compile_program(
+            g,
+            &mesh_vs,
+            &format!(
+                "{frame}{shadow}{common}{}",
+                include_str!("shaders/cloth.frag")
+            ),
             &[
                 ("baseMap", 0),
                 ("capMap", 1),
                 ("toonMap", 2),
                 ("depthMap", 3),
-                ("hairMap", 4),
-                ("lockMap", 5),
                 ("surfaceDepth", 6),
+                ("boneTex", 7),
             ],
         )?;
         let stage_h = compile_program(
             g,
             screen,
-            &format!("{shadow}{}", include_str!("shaders/stage.frag")),
+            &format!("{frame}{shadow}{}", include_str!("shaders/stage.frag")),
             &[("depthMap", 3)],
         )?;
         let motes_h = compile_program(
             g,
-            include_str!("shaders/motes.vert"),
+            &format!("{frame}{}", include_str!("shaders/motes.vert")),
             include_str!("shaders/motes.frag"),
             &[],
         )?;
@@ -212,48 +253,34 @@ impl Programs {
                 handle: depth_h,
                 vp: loc(depth_h, "vp"),
             },
-            npr: NprProgram {
-                handle: npr_h,
-                light_vp: loc(npr_h, "lightVP"),
-                light: loc(npr_h, "light"),
-                environment: loc(npr_h, "environment"),
-                eye: loc(npr_h, "eye"),
-                taps: loc(npr_h, "taps"),
-                view: loc(npr_h, "view"),
-                vp: loc(npr_h, "vp"),
-                resolution: loc(npr_h, "resolution"),
-                inv_head: loc(npr_h, "invHead"),
-                hair_vp: loc(npr_h, "hairVP"),
-                focal: loc(npr_h, "focal"),
-                horizon_y: loc(npr_h, "horizonY"),
-                overlay: loc(npr_h, "overlay"),
-                width: loc(npr_h, "width"),
-                ink: loc(npr_h, "ink"),
-                tint: loc(npr_h, "tint"),
-                kind: loc(npr_h, "kind"),
-                mode: loc(npr_h, "mode"),
+            outline: OutlineProgram {
+                handle: outline_h,
+                width: loc(outline_h, "width"),
+                ink: loc(outline_h, "ink"),
+                tint: loc(outline_h, "tint"),
+                kind: loc(outline_h, "kind"),
             },
-            stage: StageProgram {
-                handle: stage_h,
-                light_vp: loc(stage_h, "lightVP"),
-                light: loc(stage_h, "light"),
-                environment: loc(stage_h, "environment"),
-                eye: loc(stage_h, "eye"),
-                taps: loc(stage_h, "taps"),
-                inverse_vp: loc(stage_h, "inverseVP"),
-                resolution: loc(stage_h, "resolution"),
-                side_axis: loc(stage_h, "sideAxis"),
-                phase: loc(stage_h, "phase"),
-                horizon: loc(stage_h, "horizon"),
+            brow: BrowProgram {
+                handle: brow_h,
+                tint: loc(brow_h, "tint"),
             },
-            motes: MotesProgram {
-                handle: motes_h,
-                vp: loc(motes_h, "vp"),
-                resolution: loc(motes_h, "resolution"),
-                environment: loc(motes_h, "environment"),
-                time: loc(motes_h, "time"),
-                wind: loc(motes_h, "wind"),
+            face: FaceProgram {
+                handle: face_h,
+                tint: loc(face_h, "tint"),
+                kind: loc(face_h, "kind"),
             },
+            hair: HairProgram {
+                handle: hair_h,
+                tint: loc(hair_h, "tint"),
+            },
+            cloth: ClothProgram {
+                handle: cloth_h,
+                tint: loc(cloth_h, "tint"),
+                kind: loc(cloth_h, "kind"),
+                mode: loc(cloth_h, "mode"),
+            },
+            stage: stage_h,
+            motes: motes_h,
             bloom: BloomProgram {
                 handle: bloom_h,
                 extract_light: loc(bloom_h, "extractLight"),
@@ -269,9 +296,13 @@ impl Programs {
     pub unsafe fn delete(self, g: &Context) {
         for h in [
             self.depth.handle,
-            self.npr.handle,
-            self.stage.handle,
-            self.motes.handle,
+            self.outline.handle,
+            self.brow.handle,
+            self.face.handle,
+            self.hair.handle,
+            self.cloth.handle,
+            self.stage,
+            self.motes,
             self.bloom.handle,
             self.post.handle,
         ] {

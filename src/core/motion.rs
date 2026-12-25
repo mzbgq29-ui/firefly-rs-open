@@ -56,7 +56,11 @@ impl Motion {
             Quat::from_rotation_arc(tail.normalize(), hang)
         });
         Ok(Self {
-            pose: Pose::new(m)?,
+            pose: Pose::new_with_secondary(m, |i, b| {
+                i == rig::EYES
+                    || rig::RIBBON_ROOTS.contains(&i)
+                    || super::spring::is_spring_bone(&b.name)
+            })?,
             t: 0.,
             phase: None,
             eyes: Eyes::default(),
@@ -151,7 +155,7 @@ impl Motion {
         p.local[rig::L_FOOT_IK].t = vec3(0.34, -0.63, 0.);
         p.local[rig::R_FOOT_IK].q = self.foot_rot[0];
         p.local[rig::L_FOOT_IK].q = self.foot_rot[1];
-        p.fk(m);
+        p.fk_core();
         ik::feet(m, p);
         let chest = p.skin[rig::CHEST];
         for (idx, (side, arm, elbow, wrist, finger)) in [
@@ -182,7 +186,7 @@ impl Motion {
             }
             super::hand::fingers(&mut p.local, finger, side, 0.281 + 0.012 * shoulder);
         }
-        p.fk(m);
+        p.fk_core();
         self.eyes.step(m, p, t, cam, &self.blend, self.phase);
         self.springs.step(
             m,
@@ -195,7 +199,7 @@ impl Motion {
                 direction,
             },
         );
-        p.fk(m);
+        p.fk_secondary();
         self.t += 1. / 60.;
     }
 }

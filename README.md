@@ -65,9 +65,9 @@
   - 轻点头顶、脸颊、双手、衣摆触发害羞、微笑、眨眼或清风拂动互动
 - **星穹铁道风格 NPR 渲染管线**：
   - 完整保留手绘贴图质感，支持相机空间深度差轮廓光、头骨空间发束刘海阴影、模板缓冲半透明透发眉毛
-  - 单遍 CPU 蒙皮 + 焊接描边法线 + 柔化面部法线，直写动态 VBO；暂停态与静态光源自动复用顶点与阴影贴图
-  - `R11F_G11F_B10F` HDR 管线（自动回退 `RGBA16F` → `RGBA8`）、MSAA 抗锯齿、PCSS 软阴影、5 级 HDR Bloom 与电影级高斯滤波
-- **完整星穹档案交互界面**：Web 端与 Android 原生 APK 均内置可折叠毛玻璃「观赏设置」面板（镜头 / 神情 / 舞台）、无 UI 高清 PNG 截图保存、沉浸全屏与纯净模式。
+  - GPU 顶点蒙皮（750 根骨骼 `RGBA32F` 骨矩阵纹理 + `Contacts` UBO 接触校正 + 稀疏面部形态键缓冲），静态 VBO 零重传
+  - `R11F_G11F_B10F` HDR 管线（自动回退 `RGBA16F` → `RGBA8`）、MSAA 抗锯齿、PCSS 软阴影（待机态隔帧更新）、Early-Z 背景剔除、5 级 HDR Bloom 与电影级高斯滤波
+- **完整星穹档案交互界面**：Web 端采用浏览器原生 `ImageBitmap` 解码（WASM 零 PNG 解码依赖 + SIMD128 + `wasm-opt -O3`），Android 端模块化原生触控 HUD 均支持可折叠毛玻璃「观赏设置」面板、无 UI 高清 PNG 截图保存、沉浸全屏与纯净模式。
 
 ---
 
@@ -132,6 +132,7 @@ bash android/build-apk.sh firefly-Android-arm64.apk
 | 参数 | 说明 |
 | :--- | :--- |
 | `--inspect` | 打印 PMX 模型结构并退出 |
+| `--bench` | 无窗口运行 600 帧模拟、CPU 打包与 GPU 矩阵/包围盒基准计时 |
 | `--render-still FILE.png` | 导出单张高清静帧 |
 | `--render-turntable DIR` | 导出 360° 环绕帧序列（与静帧互斥） |
 | `--frames N --fps N` | 序列总帧数与帧率（默认 180 帧、30 fps） |
@@ -174,23 +175,23 @@ bash android/build-apk.sh firefly-Android-arm64.apk
 │   ├── core/               # 平台无关纯 Rust 核心（零 OS / GPU 依赖）
 │   │   ├── pmx.rs          # PMX 2.0/2.1 模型、骨骼、材质与形态键解析
 │   │   ├── rig.rs          # 流萤 3.0 骨骼与表情形态键索引常量
-│   │   ├── body.rs         # 扁平化 FK、稀疏形态键重置与预计算蒙皮变换
+│   │   ├── body.rs         # 分级扁平化 FK、稀疏形态键重置与骨矩阵纹理打包
 │   │   ├── ik.rs / hand.rs # 双足 2-Bone IK 与手腕/手指自然约束
 │   │   ├── spring.rs       # 预计算头发、蝴蝶结、肩带、裙摆弹簧物理
-│   │   ├── skirt.rs        # 栈分配裙摆与外套双层防穿模接触校正
+│   │   ├── skirt.rs        # 栈分配裙摆防穿模与 std140 Contacts UBO
 │   │   ├── pupil.rs        # 原生表情混合、眨眼与视线微动
 │   │   ├── motion.rs       # 60 Hz 呼吸待机与触控互动反馈
-│   │   ├── geom.rs         # 48 字节紧凑顶点与 SIMD 蒙皮打包
+│   │   ├── geom.rs         # 静态 GpuVertex、极值包围盒与 48 B 兼容打包
 │   │   ├── interaction.rs  # 跨端统一指针手势与点击命中测试
 │   │   └── live_app.rs     # 轨道相机、统一指令解析与 pose_dirty 缓存
 │   ├── renderer/           # 跨平台 OpenGL 3.3 / GLES 3.0 / WebGL 2 渲染器
 │   │   ├── gpu_profile.rs  # GPU 能力探测、四档画质与多级 FBO 管理
-│   │   ├── draw_gl.rs      # 多 Pass NPR 渲染、模板透发与 HDR Bloom
-│   │   └── shaders/        # 通用 GLSL 330 core / 300 es 着色器（含极简 depth.vert）
-│   ├── native/             # 桌面原生宿主（winit + glutin + glow）
-│   ├── web/                # WebAssembly 宿主（wasm-bindgen + web-sys）
+│   │   ├── draw_gl.rs      # Frame/Contacts UBO、GPU 蒙皮、Early-Z 背景与 HDR Bloom
+│   │   └── shaders/        # 拆分专精着色器（outline/brow/face/hair/cloth/depth）
+│   ├── native/             # 桌面原生宿主（winit + glutin + glow，异步多线程序列帧编码）
+│   ├── web/                # WebAssembly 宿主（ImageBitmap 原生贴图解码）
 │   └── android/            # Android 原生 OpenGL ES 3.0 JNI 宿主
-├── android/                # Android 极简壳、星穹档案原生触控 UI 与 APK 构建脚本
+├── android/                # 模块化 Android UI（MainActivity / HudView / AssetStore / PhotoExporter）
 ├── web/                    # WebGL 2 极简页面与毛玻璃样式
 ├── assets/                 # 流萤 3.0 PMX 模型与贴图资源
 └── .github/workflows/      # 全平台 CI / Release、Pages 部署与 Studio 验收

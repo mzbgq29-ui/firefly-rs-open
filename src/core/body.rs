@@ -1,4 +1,4 @@
-use super::pmx::{Delta, Model, Vertex};
+use super::pmx::{Bone, Delta, Model, Vertex};
 use anyhow::{ensure, Result};
 use glam::*;
 
@@ -47,6 +47,17 @@ pub fn build_skin_xforms(skin: &[Transform], world: Transform, out: &mut Vec<Bon
     }
 }
 
+pub fn pack_bone_tex_rows(skin: &[Transform], out: &mut Vec<[f32; 4]>) {
+    out.clear();
+    out.reserve(skin.len() * 3);
+    for b in skin {
+        let m = Mat3::from_quat(b.q);
+        out.push([m.x_axis.x, m.y_axis.x, m.z_axis.x, b.t.x]);
+        out.push([m.x_axis.y, m.y_axis.y, m.z_axis.y, b.t.y]);
+        out.push([m.x_axis.z, m.y_axis.z, m.z_axis.z, b.t.z]);
+    }
+}
+
 #[derive(Clone, Copy)]
 struct FkNode {
     index: u32,
@@ -59,6 +70,7 @@ struct FkNode {
 
 pub struct Pose {
     fk_nodes: Vec<FkNode>,
+    core_end: usize,
     pub local: Vec<Transform>,
     effective: Vec<Transform>,
     pub skin: Vec<Transform>,
@@ -70,9 +82,74 @@ pub struct Pose {
 }
 impl Pose {
     pub fn new(m: &Model) -> Result<Self> {
+        Self::new_with_secondary(m, |_, _| false)
+    }
+    pub fn new_with_secondary(
+        m: &Model,
+        is_secondary_root: impl Fn(usize, &Bone) -> bool,
+    ) -> Result<Self> {
         let n = m.bones.len();
+        let mut secondary: Vec<bool> = m
+            .bones
+            .iter()
+            .enumerate()
+            .map(|(i, b)| is_secondary_root(i, b))
+            .collect();
+        let mut changed = true;
+        while changed {
+            changed = false;
+            for (i, b) in m.bones.iter().enumerate() {
+                if !secondary[i]
+                    && ((b.parent < n && secondary[b.parent])
+                        || b.append.is_some_and(|(j, _)| j < n && secondary[j]))
+                {
+                    secondary[i] = true;
+                    changed = true;
+                }
+            }
+        }
         let mut done = vec![false; n];
         let mut fk_nodes = Vec::with_capacity(n);
+        let push_node = |fk_nodes: &mut Vec<FkNode>, i: usize, b: &Bone| {
+            let (append_src, append_ratio, append_flags) = match b.append {
+                Some((j, r)) => (
+                    j as u32,
+                    r,
+                    u8::from(b.flags & 128 != 0)
+                        | (u8::from(b.flags & 256 != 0) << 1)
+                        | (u8::from(b.flags & 512 != 0) << 2),
+                ),
+                None => (u32::MAX, 0., 0),
+            };
+            fk_nodes.push(FkNode {
+                index: i as u32,
+                parent: if b.parent == usize::MAX {
+                    u32::MAX
+                } else {
+                    b.parent as u32
+                },
+                append_src,
+                append_flags,
+                append_ratio,
+                p: b.p,
+            });
+        };
+        let core_target = secondary.iter().filter(|&&s| !s).count();
+        while fk_nodes.len() < core_target {
+            let before = fk_nodes.len();
+            for (i, b) in m.bones.iter().enumerate() {
+                if !done[i]
+                    && !secondary[i]
+                    && (b.parent == usize::MAX || done.get(b.parent) == Some(&true))
+                    && b.append.is_none_or(|(j, _)| done.get(j) == Some(&true))
+                {
+                    push_node(&mut fk_nodes, i, b);
+                    done[i] = true;
+                }
+            }
+            ensure!(before < fk_nodes.len(), "cyclic or missing parent/append");
+        }
+        let core_end = fk_nodes.len();
         while fk_nodes.len() < n {
             let before = fk_nodes.len();
             for (i, b) in m.bones.iter().enumerate() {
@@ -80,35 +157,15 @@ impl Pose {
                     && (b.parent == usize::MAX || done.get(b.parent) == Some(&true))
                     && b.append.is_none_or(|(j, _)| done.get(j) == Some(&true))
                 {
-                    let (append_src, append_ratio, append_flags) = match b.append {
-                        Some((j, r)) => (
-                            j as u32,
-                            r,
-                            u8::from(b.flags & 128 != 0)
-                                | (u8::from(b.flags & 256 != 0) << 1)
-                                | (u8::from(b.flags & 512 != 0) << 2),
-                        ),
-                        None => (u32::MAX, 0., 0),
-                    };
-                    fk_nodes.push(FkNode {
-                        index: i as u32,
-                        parent: if b.parent == usize::MAX {
-                            u32::MAX
-                        } else {
-                            b.parent as u32
-                        },
-                        append_src,
-                        append_flags,
-                        append_ratio,
-                        p: b.p,
-                    });
-                    done[i] = true
+                    push_node(&mut fk_nodes, i, b);
+                    done[i] = true;
                 }
             }
-            ensure!(before < fk_nodes.len(), "cyclic or missing parent/append")
+            ensure!(before < fk_nodes.len(), "cyclic or missing parent/append");
         }
         Ok(Self {
             fk_nodes,
+            core_end,
             local: vec![Transform::default(); n],
             effective: vec![Transform::default(); n],
             skin: vec![Transform::default(); n],
@@ -144,7 +201,16 @@ impl Pose {
         self.skin[i].point(m.bones[i].p)
     }
     pub fn fk(&mut self, _m: &Model) {
-        for node in &self.fk_nodes {
+        self.fk_range(0..self.fk_nodes.len());
+    }
+    pub fn fk_core(&mut self) {
+        self.fk_range(0..self.core_end);
+    }
+    pub fn fk_secondary(&mut self) {
+        self.fk_range(self.core_end..self.fk_nodes.len());
+    }
+    fn fk_range(&mut self, range: std::ops::Range<usize>) {
+        for node in &self.fk_nodes[range] {
             let i = node.index as usize;
             let mut a = self.local[i];
             if node.append_src != u32::MAX {
@@ -381,5 +447,31 @@ mod tests {
         assert!(pose.skin[1].t.distance(pose.skin[0].t) < 1e-6);
         let expected_q = (pose.skin[1].q * Quat::from_rotation_z(0.3)).normalize();
         assert!(pose.skin[2].q.angle_between(expected_q) < 1e-5);
+    }
+
+    #[test]
+    fn bone_tex_rows_match_transform_point() {
+        let skin = [
+            Transform {
+                q: Quat::from_euler(EulerRot::XYZ, 0.3, -0.5, 1.1),
+                t: vec3(1.5, -2.25, 0.75),
+            },
+            Transform {
+                q: Quat::from_rotation_y(-0.8),
+                t: vec3(-3., 0.2, 4.1),
+            },
+        ];
+        let mut rows = Vec::new();
+        pack_bone_tex_rows(&skin, &mut rows);
+        assert_eq!(rows.len(), skin.len() * 3);
+        let p = vec3(0.4, -1.2, 2.3);
+        for (i, tf) in skin.iter().enumerate() {
+            let r0 = Vec4::from(rows[i * 3]);
+            let r1 = Vec4::from(rows[i * 3 + 1]);
+            let r2 = Vec4::from(rows[i * 3 + 2]);
+            let p4 = p.extend(1.);
+            let out = vec3(r0.dot(p4), r1.dot(p4), r2.dot(p4));
+            assert!(out.distance(tf.point(p)) < 1e-5);
+        }
     }
 }

@@ -36,27 +36,37 @@ pub struct Springs {
     ready: bool,
 }
 
+pub(crate) fn spring_gain(name: &str) -> Option<f32> {
+    if name.starts_with("qz") {
+        Some(0.32)
+    } else if name.starts_with("wt") || name.starts_with("Coat") {
+        Some(0.23)
+    } else if name.starts_with("hf") {
+        Some(0.62)
+    } else if name.starts_with("Butterfly") {
+        Some(0.24)
+    } else if name.starts_with("Hair") {
+        Some(1.4)
+    } else if ["hb", "jd", "hbd", "xda", "sdb", "xd"]
+        .iter()
+        .any(|x| name.contains(*x))
+    {
+        Some(1.)
+    } else {
+        None
+    }
+}
+
+pub(crate) fn is_spring_bone(name: &str) -> bool {
+    spring_gain(name).is_some()
+}
+
 impl Springs {
     pub fn new(m: &Model) -> Self {
         let mut strands = Vec::new();
         for (index, b) in m.bones.iter().enumerate() {
             let name = &b.name;
-            let mut gain = if name.starts_with("qz") {
-                0.32
-            } else if name.starts_with("wt") || name.starts_with("Coat") {
-                0.23
-            } else if name.starts_with("hf") {
-                0.62
-            } else if name.starts_with("Butterfly") {
-                0.24
-            } else if name.starts_with("Hair") {
-                1.4
-            } else if ["hb", "jd", "hbd", "xda", "sdb", "xd"]
-                .iter()
-                .any(|x| name.contains(*x))
-            {
-                1.
-            } else {
+            let Some(mut gain) = spring_gain(name) else {
                 continue;
             };
             let side = b.p.x.signum();

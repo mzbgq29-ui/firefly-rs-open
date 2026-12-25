@@ -1,10 +1,10 @@
 use super::{
     body::{BoneXform, Transform},
-    geom::{Mesh, Packed},
+    geom::{GpuVertex, Mesh, Packed},
     motion::{Motion, EXPRESSIONS, LIGHTINGS, WINDS},
     pmx::Model,
     rig,
-    skirt::Contacts,
+    skirt::{Contacts, ContactsUbo},
 };
 use anyhow::Result;
 use glam::*;
@@ -33,6 +33,18 @@ impl Scene {
             lighting: 0,
             mesh,
         })
+    }
+    pub fn gpu_vertices(&self) -> Vec<GpuVertex> {
+        self.mesh.gpu_vertices()
+    }
+    pub fn morph_range(&self) -> Option<std::ops::Range<usize>> {
+        self.mesh.morph_range()
+    }
+    pub fn skin_bounds(&self, sun_view: Mat4) -> (Vec3, Vec3) {
+        self.mesh.skin_bounds(&self.motion.pose, sun_view)
+    }
+    pub fn contacts_ubo(&self) -> ContactsUbo {
+        Contacts::new(&self.model, &self.motion.pose, true, true).to_ubo()
     }
     pub fn pack(&self, out: &mut Vec<Packed>) {
         let mut scratch = Vec::with_capacity(self.motion.pose.skin.len());

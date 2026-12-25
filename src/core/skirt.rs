@@ -18,6 +18,18 @@ struct Thigh {
     local_knee: Vec2,
 }
 
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+pub struct ContactsUbo {
+    pub cap_a: [[f32; 4]; 4],
+    pub cap_ray: [[f32; 4]; 4],
+    pub thigh_a: [[f32; 4]; 2],
+    pub thigh_b: [[f32; 4]; 2],
+    pub pelvis_center: [f32; 4],
+    pub to_local_q: [f32; 4],
+    pub from_local_q: [f32; 4],
+}
+
 pub struct Contacts {
     capsules: [Capsule; 4],
     capsule_count: usize,
@@ -76,6 +88,34 @@ impl Contacts {
             center,
             to_local,
             from_local: to_local.conjugate(),
+        }
+    }
+
+    pub fn to_ubo(&self) -> ContactsUbo {
+        let mut cap_a = [[0.; 4]; 4];
+        let mut cap_ray = [[0.; 4]; 4];
+        for i in 0..self.capsule_count {
+            let c = self.capsules[i];
+            cap_a[i] = [c.a.x, c.a.y, c.a.z, c.r];
+            cap_ray[i] = [c.ray.x, c.ray.y, c.ray.z, c.inv_len_sq];
+        }
+        ContactsUbo {
+            cap_a,
+            cap_ray,
+            thigh_a: self
+                .thighs
+                .map(|t| [t.local_hip.x, t.local_hip.y, t.hip_z, t.inv_dz]),
+            thigh_b: self
+                .thighs
+                .map(|t| [t.local_knee.x, t.local_knee.y, 0., 0.]),
+            pelvis_center: [
+                self.center.x,
+                self.center.y,
+                self.center.z,
+                self.capsule_count as f32,
+            ],
+            to_local_q: self.to_local.to_array(),
+            from_local_q: self.from_local.to_array(),
         }
     }
 

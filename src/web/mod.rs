@@ -12,7 +12,10 @@ use js_sys::{Object, Reflect, Uint8Array};
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
 use wasm_bindgen::{prelude::*, JsCast};
 use wasm_bindgen_futures::JsFuture;
-use web_sys::{Document, Element, HtmlCanvasElement, Response, WebGl2RenderingContext, Window};
+use web_sys::{
+    Blob, Document, Element, HtmlCanvasElement, ImageBitmap, Response, WebGl2RenderingContext,
+    Window,
+};
 
 type Result<T> = std::result::Result<T, JsValue>;
 fn message(e: impl std::fmt::Display) -> JsValue {
@@ -38,6 +41,19 @@ async fn read_response(request: js_sys::Promise, name: &str) -> Result<Vec<u8>> 
         return Err(message(format!("{name} HTTP {}", r.status())));
     }
     Ok(Uint8Array::new(&JsFuture::from(r.array_buffer()?).await?).to_vec())
+}
+async fn read_bitmap(window: &Window, request: js_sys::Promise, name: &str) -> Result<ImageBitmap> {
+    let r = JsFuture::from(request).await?.dyn_into::<Response>()?;
+    if !r.ok() {
+        return Err(message(format!("{name} HTTP {}", r.status())));
+    }
+    let blob = JsFuture::from(r.blob()?).await?.dyn_into::<Blob>()?;
+    let opts = Object::new();
+    Reflect::set(&opts, &"premultiplyAlpha".into(), &"none".into())?;
+    Reflect::set(&opts, &"colorSpaceConversion".into(), &"none".into())?;
+    let promise = window
+        .create_image_bitmap_with_blob_and_image_bitmap_options(&blob, opts.unchecked_ref())?;
+    JsFuture::from(promise).await?.dyn_into::<ImageBitmap>()
 }
 struct Player {
     window: Window,
@@ -160,7 +176,7 @@ async fn launch(window: Window, document: Document) -> Result<()> {
         .dyn_into::<WebGl2RenderingContext>()?;
     let gl = glow::Context::from_webgl2_context(web.clone());
     let mut model = None;
-    let mut png = HashMap::new();
+    let mut bitmaps = HashMap::new();
     let assets = [
         "流萤3.0.pmx",
         "脸.png",
@@ -172,14 +188,15 @@ async fn launch(window: Window, document: Document) -> Result<()> {
         "mc1.png",
         "mc3.png",
     ];
-    // Start HTTP requests together, consume in deterministic model order.
+    // Start HTTP requests together, decode PNGs natively via browser ImageBitmap.
     let requests = assets.map(|name| window.fetch_with_str(&format!("./assets/{name}")));
     for (i, (name, request)) in assets.iter().zip(requests).enumerate() {
-        let data = read_response(request, name).await?;
         if i == 0 {
-            model = Some(Model::parse(&data).map_err(message)?)
+            let data = read_response(request, name).await?;
+            model = Some(Model::parse(&data).map_err(message)?);
         } else {
-            png.insert(*name, data);
+            let bitmap = read_bitmap(&window, request, name).await?;
+            bitmaps.insert(*name, bitmap);
         }
         let progress = (i + 1) * 95 / assets.len();
         node(&document, "meter")?.set_attribute("style", &format!("width:{progress}%"))?;
@@ -188,16 +205,19 @@ async fn launch(window: Window, document: Document) -> Result<()> {
     let scene = Scene::load(model.ok_or_else(|| message("缺少流萤模型"))?, 0).map_err(message)?;
     let mut live = Live::new(scene, 0);
     live.advance(1. / 60., size.0 as f32 / size.1 as f32);
+    let bitmaps = RefCell::new(bitmaps);
     let renderer = unsafe {
         Renderer::new(gl, &web, &live.scene, size, 0, |name| {
-            let bytes = png
-                .get(name)
-                .ok_or_else(|| anyhow::anyhow!("missing texture {name}"))?;
-            Ok(image::load_from_memory_with_format(bytes, image::ImageFormat::Png)?.to_rgba8())
+            bitmaps
+                .borrow_mut()
+                .remove(name)
+                .ok_or_else(|| anyhow::anyhow!("missing texture {name}"))
         })
         .map_err(message)?
     };
-    drop(png);
+    for (_, bitmap) in bitmaps.into_inner() {
+        bitmap.close();
+    }
     node(&document, "meter")?.set_attribute("style", "width:100%")?;
     let controls = Controls::new(
         &document,

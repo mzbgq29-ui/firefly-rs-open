@@ -1,6 +1,6 @@
 use super::{
     body::{build_skin_xforms, deform, BoneXform, Pose, Transform},
-    pmx::Model,
+    pmx::{Delta, Model},
     skirt::Contacts,
 };
 use glam::*;
@@ -19,6 +19,19 @@ pub struct Packed {
     n: [i16; 4],       // offset 24, 8 B (GL_SHORT normalized, 3 used)
     sdir: [i16; 4],    // offset 32, 8 B
     tangent: [i16; 4], // offset 40, 8 B
+}
+
+#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
+#[repr(C)]
+pub struct GpuVertex {
+    pub p: Vec3,           // offset 0,  12 B
+    pub uv: Vec2,          // offset 12, 8 B
+    pub scale_flags: Vec2, // offset 20, 8 B (x = edge, y = skirt/streamer flags)
+    pub n: [i16; 4],       // offset 28, 8 B (GL_SHORT normalized, 3 used)
+    pub sdir: [i16; 4],    // offset 36, 8 B
+    pub tangent: [i16; 4], // offset 44, 8 B
+    pub joints: [u16; 4],  // offset 52, 8 B (GL_UNSIGNED_SHORT integer)
+    pub weights: [f32; 4], // offset 60, 16 B
 }
 
 #[inline]
@@ -44,8 +57,16 @@ struct SkinVertex {
     flags: u8,
 }
 
+struct BoneBound {
+    bone: u16,
+    center: Vec3,
+    half: Vec3,
+}
+
 pub struct Mesh {
     verts: Vec<SkinVertex>,
+    morph_range: Option<std::ops::Range<usize>>,
+    bound_boxes: Vec<BoneBound>,
 }
 
 impl Mesh {
@@ -94,7 +115,7 @@ impl Mesh {
                 }
             }
         }
-        let verts = m
+        let verts: Vec<SkinVertex> = m
             .vertices
             .iter()
             .enumerate()
@@ -123,7 +144,85 @@ impl Mesh {
                 }
             })
             .collect();
-        Self { verts }
+        let mut min_morph = usize::MAX;
+        let mut max_morph = 0usize;
+        for morph in &m.morphs {
+            for delta in &morph.deltas {
+                if let Delta::Point(j, _) = *delta {
+                    min_morph = min_morph.min(j);
+                    max_morph = max_morph.max(j);
+                }
+            }
+        }
+        let morph_range =
+            (min_morph <= max_morph && max_morph < verts.len()).then_some(min_morph..max_morph + 1);
+        let mut bone_lo = vec![Vec3::MAX; m.bones.len()];
+        let mut bone_hi = vec![Vec3::MIN; m.bones.len()];
+        for sv in &verts {
+            let p = Vec3::from(sv.p);
+            for k in 0..4 {
+                if sv.w[k] > 0. {
+                    let b = sv.b[k] as usize;
+                    bone_lo[b] = bone_lo[b].min(p);
+                    bone_hi[b] = bone_hi[b].max(p);
+                }
+            }
+        }
+        let bound_boxes = bone_lo
+            .into_iter()
+            .zip(bone_hi)
+            .enumerate()
+            .filter_map(|(b, (lo, hi))| {
+                (lo.x <= hi.x).then_some(BoneBound {
+                    bone: b as u16,
+                    center: (lo + hi) * 0.5,
+                    half: (hi - lo) * 0.5,
+                })
+            })
+            .collect();
+        Self {
+            verts,
+            morph_range,
+            bound_boxes,
+        }
+    }
+
+    pub fn gpu_vertices(&self) -> Vec<GpuVertex> {
+        self.verts
+            .iter()
+            .map(|sv| GpuVertex {
+                p: Vec3::from(sv.p),
+                uv: sv.uv,
+                scale_flags: vec2(sv.edge, f32::from(sv.flags & (FLAG_SKIRT | FLAG_STREAMER))),
+                n: pack_snorm3(Vec3::from(sv.normal)),
+                sdir: pack_snorm3(Vec3::from(sv.sdir)),
+                tangent: pack_snorm3(Vec3::from(sv.tangent)),
+                joints: sv.b,
+                weights: sv.w,
+            })
+            .collect()
+    }
+
+    pub fn morph_range(&self) -> Option<std::ops::Range<usize>> {
+        self.morph_range.clone()
+    }
+
+    pub fn skin_bounds(&self, pose: &Pose, sun_view: Mat4) -> (Vec3, Vec3) {
+        let mut lo = Vec3::MAX;
+        let mut hi = Vec3::MIN;
+        let sun_rot = Mat3::from_mat4(sun_view);
+        for bb in &self.bound_boxes {
+            let tf = pose.skin[bb.bone as usize];
+            let m = sun_rot * Mat3::from_quat(tf.q);
+            let t = sun_view.transform_point3(tf.t);
+            let c = m * bb.center + t;
+            let e = m.x_axis.abs() * bb.half.x
+                + m.y_axis.abs() * bb.half.y
+                + m.z_axis.abs() * bb.half.z;
+            lo = lo.min(c - e);
+            hi = hi.max(c + e);
+        }
+        (lo, hi)
     }
 
     pub fn pack(
@@ -242,6 +341,8 @@ mod tests {
     fn packed_layout_and_skinning_match_deform() {
         assert_eq!(std::mem::size_of::<Packed>(), 48);
         assert_eq!(std::mem::align_of::<Packed>(), 4);
+        assert_eq!(std::mem::size_of::<GpuVertex>(), 76);
+        assert_eq!(std::mem::align_of::<GpuVertex>(), 4);
         assert_eq!(pack_snorm3(vec3(2., -2., 0.5)), [32767, -32767, 16384, 0]);
 
         let make_vert = |kind: u8| Vertex {

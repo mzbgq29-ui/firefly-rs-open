@@ -27,6 +27,48 @@ struct Options {
     lighting: usize,
     smoke: bool,
 }
+fn bench() -> Result<()> {
+    use std::time::Instant;
+    let t0 = Instant::now();
+    let model = native::model()?;
+    let parse_ms = t0.elapsed().as_secs_f64() * 1000.;
+    let t1 = Instant::now();
+    let scene = core::live_app::Scene::load(model, 0)?;
+    let load_ms = t1.elapsed().as_secs_f64() * 1000.;
+    let mut live = core::live_app::Live::new(scene, 0);
+
+    let frames = 600usize;
+    let t_sim = Instant::now();
+    for _ in 0..frames {
+        live.advance(1. / 60., 0.8);
+    }
+    let sim_us = t_sim.elapsed().as_secs_f64() * 1_000_000. / frames as f64;
+
+    let mut skin_scratch = Vec::with_capacity(live.scene.model.bones.len());
+    let mut packed = Vec::with_capacity(live.scene.model.vertices.len());
+    let t_pack = Instant::now();
+    for _ in 0..frames {
+        live.scene.pack_with_scratch(&mut skin_scratch, &mut packed);
+    }
+    let pack_us = t_pack.elapsed().as_secs_f64() * 1_000_000. / frames as f64;
+
+    let mut bone_rows = Vec::with_capacity(live.scene.model.bones.len() * 3);
+    let sun_view =
+        glam::Mat4::look_at_rh(glam::vec3(20., -30., 22.), glam::Vec3::ZERO, glam::Vec3::Z);
+    let t_gpu = Instant::now();
+    for _ in 0..frames {
+        core::body::pack_bone_tex_rows(&live.scene.motion.pose.skin, &mut bone_rows);
+        std::hint::black_box(live.scene.skin_bounds(sun_view));
+        std::hint::black_box(live.scene.contacts_ubo());
+    }
+    let gpu_us = t_gpu.elapsed().as_secs_f64() * 1_000_000. / frames as f64;
+
+    println!(
+        "parse: {parse_ms:.2} ms | scene load: {load_ms:.2} ms | sim tick: {sim_us:.1} us/frame | cpu pack (legacy): {pack_us:.1} us/frame | gpu bone+bounds+ubo: {gpu_us:.1} us/frame"
+    );
+    Ok(())
+}
+
 fn choice(names: &[&str], value: &str) -> Result<usize> {
     names
         .iter()
@@ -64,6 +106,10 @@ fn main() -> Result<()> {
                 native::model()?.dump();
                 return Ok(());
             }
+            "--bench" => {
+                bench()?;
+                return Ok(());
+            }
             "--render-turntable" => opts.sequence = Some(value()?.into()),
             "--frames" => opts.frames = value()?.parse()?,
             "--fps" => opts.fps = value()?.parse()?,
@@ -98,7 +144,7 @@ fn main() -> Result<()> {
             "--no-particles" => opts.particles = false,
             "--smoke" => opts.smoke = true,
             "--help" | "-h" => {
-                println!("firefly [--inspect] [--render-still out.png | --render-turntable DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--expression {FACES:?}] [--wind {WINDS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
+                println!("firefly [--inspect] [--bench] [--render-still out.png | --render-turntable DIR --frames 180 --fps 30 --frame-start 0 --frame-end 180] [--size 1280x1600] [--preset {PRESETS:?}] [--azimuth degrees] [--quality {QUALITY:?}] [--time seconds] [--expression {FACES:?}] [--wind {WINDS:?}] [--lighting studio|golden|night] [--no-particles] [--smoke]");
                 return Ok(());
             }
             _ => bail!("unknown argument {flag}"),
@@ -129,7 +175,7 @@ mod tests {
         interaction::{Hit, Pointers},
         live_app::{Live, Scene},
     };
-    use glam::{vec2, vec3};
+    use glam::{vec2, vec3, Vec3};
     fn player() -> Live {
         Live::new(Scene::load(native::model().unwrap(), 0).unwrap(), 0)
     }
@@ -270,5 +316,69 @@ mod tests {
         assert_eq!(l.scene.motion.eyes.vowel, 1);
         assert!(!l.apply_command("unknown", 0));
         assert!(!l.apply_command("face", 99));
+    }
+    #[test]
+    fn split_fk_matches_full_fk() {
+        let mut l = player();
+        for tick in 0..120 {
+            if tick == 20 {
+                l.scene.motion.react(Hit::Cloth, 0.7);
+            }
+            l.advance(1. / 60., 0.8);
+            let split = l.scene.motion.pose.skin.clone();
+            let model = &l.scene.model;
+            l.scene.motion.pose.fk(model);
+            for (i, (a, b)) in split.iter().zip(&l.scene.motion.pose.skin).enumerate() {
+                let sign = if a.q.dot(b.q) < 0. { -1. } else { 1. };
+                let q_diff = (a.q.x - sign * b.q.x)
+                    .abs()
+                    .max((a.q.y - sign * b.q.y).abs())
+                    .max((a.q.z - sign * b.q.z).abs())
+                    .max((a.q.w - sign * b.q.w).abs());
+                assert!(
+                    q_diff < 1e-6,
+                    "tick {tick} bone {i} ({}) q diff {q_diff}",
+                    model.bones[i].name
+                );
+                assert!(a.t.distance(b.t) < 1e-5, "tick {tick} bone {i} t");
+            }
+        }
+    }
+    #[test]
+    fn skin_bounds_cover_full_mesh() {
+        let mut l = player();
+        let mut verts = Vec::new();
+        for step in 0..4 {
+            for _ in 0..45 {
+                l.advance(1. / 60., 0.8);
+            }
+            l.scene.pack(&mut verts);
+            let sun = match step {
+                0 => vec3(-0.5, 0.8, 0.7).normalize(),
+                1 => vec3(0.86, -0.34, 0.44).normalize(),
+                2 => vec3(-0.75, 0.39, 0.58).normalize(),
+                _ => vec3(0.2, 0.3, 0.9).normalize(),
+            };
+            let sun_view = glam::Mat4::look_at_rh(sun * 42., Vec3::ZERO, Vec3::Z);
+            let (blo, bhi) = l.scene.skin_bounds(sun_view);
+            let (mut lo, mut hi) = (Vec3::MAX, Vec3::MIN);
+            for v in &verts {
+                let p = sun_view.transform_point3(v.p);
+                lo = lo.min(p);
+                hi = hi.max(p);
+            }
+            assert!(
+                lo.x >= blo.x - 0.35 && hi.x <= bhi.x + 0.35,
+                "x {lo}..{hi} vs {blo}..{bhi}"
+            );
+            assert!(
+                lo.y >= blo.y - 0.35 && hi.y <= bhi.y + 0.35,
+                "y {lo}..{hi} vs {blo}..{bhi}"
+            );
+            assert!(
+                lo.z >= blo.z - 0.35 && hi.z <= bhi.z + 0.35,
+                "z {lo}..{hi} vs {blo}..{bhi}"
+            );
+        }
     }
 }

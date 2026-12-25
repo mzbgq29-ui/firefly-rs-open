@@ -1,13 +1,11 @@
 uniform sampler2D depthMap;
-uniform mat4 lightVP;
-uniform int taps;
-uniform vec3 light;
 const vec2 disk[16]=vec2[16](
  vec2(.13,.11),vec2(-.49,.15),vec2(.34,-.70),vec2(.65,.53),
  vec2(-.65,-.55),vec2(.03,.76),vec2(.84,-.12),vec2(-.78,.50),
  vec2(-.11,-.38),vec2(.38,.38),vec2(-.94,-.07),vec2(.02,-.96),
  vec2(.49,-.24),vec2(-.36,.88),vec2(-.38,-.77),vec2(.92,.28));
 float visibility(vec3 pos,float nl){
+ int taps=int(eyeTaps.w+0.5);
  vec3 p=(lightVP*vec4(pos,1.)).xyz*.5+.5;
  // Receiver plane depth gradient in light UVs. Slanted pleats must not shadow themselves.
  vec3 dx=dFdx(p),dy=dFdy(p);

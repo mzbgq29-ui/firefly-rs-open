@@ -1,12 +1,11 @@
-uniform int environment;
-uniform mat4 vp;
-uniform float wind;
-uniform float time;
-uniform vec2 resolution;
 out vec2 xy;
 out vec3 glowColor;
 float random1(float i){return fract(sin(i*83.181)*19919.331);}
 void main(){
+ int environment=int(lightEnv.w+0.5);
+ vec2 resolution=screen.xy;
+ float time=extra.y;
+ float wind=extra.z;
  int k=gl_VertexID%6;
  xy=vec2((k==1||k==2||k==4)?1.:-1.,(k==2||k==4||k==5)?1.:-1.);
  float i=float(gl_VertexID/6)+.31;

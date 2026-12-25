@@ -148,25 +148,71 @@ impl Host {
         };
         if let Some(dir) = &o.sequence {
             std::fs::create_dir_all(dir)?;
-            // Reproduce the same fixed-step history for every shard, without drawing skipped frames.
-            let mut tick = -180_i64;
-            for i in 0..o.end.unwrap_or(o.frames) {
-                let last = i64::from(i) * 60 / i64::from(o.fps);
-                while tick <= last {
-                    let phase = (tick as f64 * f64::from(o.fps) / (60. * f64::from(o.frames)))
-                        .rem_euclid(1.) as f32;
-                    host.live.cycle_tick(phase, aspect);
-                    tick += 1;
+            let workers = std::thread::available_parallelism()
+                .map_or(2, std::num::NonZeroUsize::get)
+                .clamp(1, 8);
+            let (tx, rx) =
+                std::sync::mpsc::sync_channel::<(PathBuf, image::RgbaImage)>(workers * 2);
+            let rx = std::sync::Arc::new(std::sync::Mutex::new(rx));
+            let first_err = std::sync::Mutex::new(None::<anyhow::Error>);
+            let mut render_err = Ok(());
+            std::thread::scope(|s| {
+                for _ in 0..workers {
+                    let rx = std::sync::Arc::clone(&rx);
+                    let first_err = &first_err;
+                    s.spawn(move || loop {
+                        let item = rx.lock().ok().and_then(|r| r.recv().ok());
+                        let Some((path, mut img)) = item else { break };
+                        image::imageops::flip_vertical_in_place(&mut img);
+                        if let Err(e) = img.save(&path) {
+                            if let Ok(mut slot) = first_err.lock() {
+                                slot.get_or_insert_with(|| anyhow::Error::from(e));
+                            }
+                            break;
+                        }
+                        eprintln!("saved {}", path.display());
+                    });
                 }
-                if i < o.start {
-                    continue;
+                // Reproduce the same fixed-step history for every shard, without drawing skipped frames.
+                let mut tick = -180_i64;
+                for i in 0..o.end.unwrap_or(o.frames) {
+                    let last = i64::from(i) * 60 / i64::from(o.fps);
+                    while tick <= last {
+                        let phase = (tick as f64 * f64::from(o.fps) / (60. * f64::from(o.frames)))
+                            .rem_euclid(1.) as f32;
+                        host.live.cycle_tick(phase, aspect);
+                        tick += 1;
+                    }
+                    if i < o.start {
+                        continue;
+                    }
+                    let view = host.live.cycle_view(i as f32 / o.frames as f32, aspect);
+                    let renderer = host.renderer.as_mut().unwrap();
+                    let frame_res = unsafe {
+                        renderer
+                            .frame(&host.live.scene, &view, true, host.live.particles, false)
+                            .and_then(|()| renderer.read_rgba())
+                    };
+                    match frame_res {
+                        Ok(img) => {
+                            if tx
+                                .send((dir.join(format!("frame_{i:04}.png")), img))
+                                .is_err()
+                            {
+                                break;
+                            }
+                        }
+                        Err(e) => {
+                            render_err = Err(e);
+                            break;
+                        }
+                    }
                 }
-                let view = host.live.cycle_view(i as f32 / o.frames as f32, aspect);
-                let renderer = host.renderer.as_mut().unwrap();
-                unsafe {
-                    renderer.frame(&host.live.scene, &view, true, host.live.particles, false)?;
-                    renderer.save(&dir.join(format!("frame_{i:04}.png")))?;
-                }
+                drop(tx);
+            });
+            render_err?;
+            if let Some(e) = first_err.into_inner().ok().flatten() {
+                return Err(e);
             }
         }
         if let Some(path) = &o.out {

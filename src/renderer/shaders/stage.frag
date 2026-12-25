@@ -1,9 +1,4 @@
 in vec2 st;
-uniform mat4 inverseVP;
-uniform vec3 eye,sideAxis;
-uniform vec2 resolution;
-uniform float horizon,phase;
-uniform int environment;
 out vec4 frag;
 float hash(vec2 p){
  vec3 a=fract(p.xyx*vec3(.1031,.11369,.13787));
@@ -24,7 +19,7 @@ float stars(vec2 p,float size){
  float crossLight=exp(-min(ray.x,ray.y)*5.-max(ray.x,ray.y)*.45);
  return (core+step(.989,r)*crossLight)*pow(r,12.);
 }
-vec3 sky(vec2 p,float h){
+vec3 sky(vec2 p,float h,int environment,float phase){
  vec2 k=p*vec2(4.,6.);k.y+=k.x*.64;
  float cloud=.46*noise(k)+.26*noise(2.3*k)+.17*noise(5.4*k)+.11*noise(16.*k);
  float path=1.-smoothstep(.0,.33,abs(p.y-.4-.69*p.x+.16*cloud));
@@ -38,11 +33,18 @@ vec3 sky(vec2 p,float h){
  return c;
 }
 void main(){
+ int environment=int(lightEnv.w+0.5);
+ vec3 light=lightEnv.xyz;
+ vec3 eye=eyeTaps.xyz;
+ vec2 resolution=screen.xy;
+ vec3 sideAxis=stageParams.xyz;
+ float phase=stageParams.w;
+ float horizon=extra.x;
  vec4 point=inverseVP*vec4(st*2.-1.,.5,1.);
  vec3 ray=normalize(point.xyz/point.w-eye);
  vec2 p=vec2((st.x-.5)*resolution.x/resolution.y,st.y);
  float h=st.y-horizon-.006+.052*p.x*p.x;
- vec3 c=sky(p+vec2(.28*sin(phase),.049*(1.-cos(phase))),max(h,0.));
+ vec3 c=sky(p+vec2(.28*sin(phase),.049*(1.-cos(phase))),max(h,0.),environment,phase);
  vec3 glow=environment==1?vec3(1.8,.64,.16):environment==2?vec3(.055,.72,.64):vec3(.54,.485,1.34);
  if(h<0.&&ray.z<-.001&&eye.z>0.){
     vec3 pos=eye-eye.z*ray/ray.z;
