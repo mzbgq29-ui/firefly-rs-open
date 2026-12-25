@@ -133,7 +133,7 @@ impl Springs {
             p.local[start].q = p.skin[parent].q.conjugate() * stable;
         }
         let f_base = cycle.map_or(t * 2.3, |a| 2. * a);
-        let cos_base = cycle.map_or(t * 1.84, |a| a);
+        let cos_base = cycle.unwrap_or(t * 1.84);
         let fast_base = cycle.map_or(t * 4., |a| 4. * a);
         let flutter_base = cycle.map_or(t * 7.52, |a| 7. * a);
         let air_base = field.strength * (0.045 + 0.032 * cycle.unwrap_or(0.96 * t).sin());
